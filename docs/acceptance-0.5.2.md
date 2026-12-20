@@ -311,7 +311,7 @@ D 的最慢一页耗时更短，但静止时会反复调整分辨率。恢复清
 
 ### 系统远程协议适配
 
-新增的桌面协议适配只覆盖启动本机系统客户端，不在 Foldreach 中实现或替换 RDP/VNC 服务器。适配层固定协议名、局域网私有 IPv4、端口范围和参数数组，拒绝公网上址、shell 拼接、用户名、密码及证书参数。Windows 的 RDP 使用 `mstsc.exe`，Linux 使用可发现的 FreeRDP 或 VNC 客户端，macOS 使用系统 `vnc://` 处理 Apple 屏幕共享。协议探测只读取 RDP X.224 或 VNC RFB 首部，不进行认证。
+新增的桌面协议适配只覆盖启动本机系统客户端，不在 Foldreach 中实现或替换 RDP/VNC 服务器。适配层固定协议名、局域网私有 IPv4、端口范围和参数数组，拒绝公网上址、shell 拼接、用户名、密码及证书参数。Windows 的 RDP 使用 `mstsc.exe`，Linux 使用可发现的 FreeRDP 或 VNC 客户端，macOS 使用系统 `vnc://` 处理 Apple 屏幕共享，并通过 Microsoft Remote Desktop 的 `rdp://` 处理器或 FreeRDP 连接 Windows。协议探测只读取 RDP X.224 或 VNC RFB 首部，不进行认证。
 
 本地检查命令如下。
 
@@ -321,7 +321,7 @@ node --test desktop/tests/protocols.test.cjs
 
 测试覆盖客户端发现、RDP/VNC/Apple 参数构造、私有地址和端口校验、无凭据启动、RFB/RDP 首部探测及启动失败回收。当前隔离环境没有原生 Windows RDP 服务、TigerVNC 或 FreeRDP，因此未宣称真实系统客户端已连接到生产服务。原生复测仍需在目标系统分别启用 RDP 或 VNC 后执行。
 
-- SwiftPM 的调试和优化构建分别通过 123 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
+- SwiftPM 的调试构建通过 127 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。
 - 共享客户端通过 132 项 TypeScript 测试、桌面端 49 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信或鸿蒙设备上操作。
 - 仅中继的三条独立连接分别验证 AV1、H.264、VP8 的实际协商和解码。浏览器、Android 模拟器安装的 APK、移动 Chrome 中的微信网页客户端、鸿蒙桥接模拟均与 Swift 端经 TURN 互通。兼容性另行覆盖 PCM 回退。

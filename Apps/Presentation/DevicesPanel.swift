@@ -110,6 +110,10 @@ struct DevicesPanel: View {
                             if case .lan = route {
                                 Button("Apple 屏幕共享") { openScreenSharing(route) }
                                     .buttonStyle(.bordered).controlSize(.large)
+                                if MacNativeProtocols.rdpAvailable {
+                                    Button("Windows RDP") { openWindowsRDP(route) }
+                                        .buttonStyle(.bordered).controlSize(.large)
+                                }
                             }
                             #endif
                         }
@@ -247,7 +251,8 @@ struct DevicesPanel: View {
     #if os(macOS)
     private func openScreenSharing(_ route: Route) {
         guard case .lan(let address) = route,
-              let url = URL(string: "vnc://\(address):5900") else {
+              let endpoint = try? NativeRemoteEndpoint(kind: .screenSharing, host: address),
+              let url = URL(string: endpoint.vncURI) else {
             model.notice = "Apple 屏幕共享只支持局域网地址。"
             return
         }
@@ -255,8 +260,76 @@ struct DevicesPanel: View {
             model.notice = "无法打开 Apple 屏幕共享，请检查系统共享设置。"
         }
     }
+
+    private func openWindowsRDP(_ route: Route) {
+        guard case .lan(let address) = route,
+              let endpoint = try? NativeRemoteEndpoint(kind: .rdp, host: address) else {
+            model.notice = "Windows RDP 只支持局域网地址。"
+            return
+        }
+        if !MacNativeProtocols.openRDP(endpoint) {
+            model.notice = "无法打开 Windows RDP，请安装 Microsoft Remote Desktop 或 FreeRDP。"
+        }
+    }
     #endif
 }
+
+#if os(macOS)
+private enum MacNativeProtocols {
+    private static let microsoftBundleIDs = [
+        "com.microsoft.rdc.macos",
+        "com.microsoft.rdc.macos.beta",
+        "com.microsoft.rdc.mac",
+        "com.microsoft.windowsapp"
+    ]
+
+    private static var microsoftRemoteDesktop: URL? {
+        for id in microsoftBundleIDs {
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return app }
+        }
+        guard let uri = URL(string: "rdp://full%20address=s%3A192.168.0.1%3A3389") else { return nil }
+        return NSWorkspace.shared.urlForApplication(toOpen: uri)
+    }
+
+    private static var freeRDP: URL? {
+        let fixed = [
+            "/opt/homebrew/bin/xfreerdp",
+            "/opt/homebrew/bin/xfreerdp3",
+            "/usr/local/bin/xfreerdp",
+            "/usr/local/bin/xfreerdp3",
+            "/opt/local/bin/xfreerdp",
+            "/opt/local/bin/xfreerdp3"
+        ]
+        let path = ProcessInfo.processInfo.environment["PATH", default: ""]
+            .split(separator: ":").map(String.init)
+            .flatMap { ["\($0)/xfreerdp", "\($0)/xfreerdp3"] }
+        for candidate in fixed + path where FileManager.default.isExecutableFile(atPath: candidate) {
+            return URL(fileURLWithPath: candidate)
+        }
+        return nil
+    }
+
+    static var rdpAvailable: Bool { microsoftRemoteDesktop != nil || freeRDP != nil }
+
+    static func openRDP(_ endpoint: NativeRemoteEndpoint) -> Bool {
+        if microsoftRemoteDesktop != nil,
+           let url = URL(string: endpoint.rdpURI),
+           NSWorkspace.shared.open(url) {
+            return true
+        }
+        guard let freeRDP else { return false }
+        let process = Process()
+        process.executableURL = freeRDP
+        process.arguments = ["/v:\(endpoint.host):\(endpoint.port)"]
+        do {
+            try process.run()
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+#endif
 
 private struct RouteEditor: View {
     let model: DeskModel

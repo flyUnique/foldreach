@@ -166,7 +166,7 @@ Foldreach WebRTC 是默认的跨端会话协议。桌面控制端可以对已配
 
 | 连接方式 | 控制端客户端 | 默认端口 | 目标端要求 |
 | --- | --- | --- | --- |
-| Windows RDP | Windows `mstsc.exe`，Linux `xfreerdp` 或 `wlfreerdp` | 3389 | 目标 Windows 已启用远程桌面并配置账户和防火墙 |
+| Windows RDP | Windows `mstsc.exe`，Linux `xfreerdp` 或 `wlfreerdp`，macOS Microsoft Remote Desktop `rdp://` 处理器或 FreeRDP | 3389 | 目标 Windows 已启用远程桌面并配置账户和防火墙 |
 | VNC | Windows TigerVNC/兼容 `vncviewer`，Linux `vncviewer`、`gvncviewer` 或 `remmina` | 5900 | 目标 Linux 或其他系统已运行受信任的 VNC 服务 |
 | Apple 屏幕共享 | macOS 系统 `open vnc://…` | 5900 | 目标 Mac 已按系统设置开启屏幕共享 |
 
