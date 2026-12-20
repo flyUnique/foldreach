@@ -63,8 +63,8 @@ fi
     -c 'Set :CFBundleName MacFreeRDP' \
     -c 'Set :CFBundleDisplayName MacFreeRDP' \
     -c 'Set :CFBundleIdentifier com.foldreach.embedded.freerdp' \
-    -c 'Set :CFBundleShortVersionString 3.35.0' \
-    -c 'Set :CFBundleVersion 3.35.0' \
+    -c "Set :CFBundleShortVersionString $version" \
+    -c "Set :CFBundleVersion $version" \
     "$app/Contents/Info.plist"
 /usr/bin/ibtool --compile "$app/Contents/Resources/MainMenu.nib" \
     "$source/client/Mac/cli/MainMenu.xib"
