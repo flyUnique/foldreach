@@ -13,6 +13,7 @@ export interface DeviceInfo {
     auxiliary?: boolean;
     portal?: boolean;
     adapters?:Record<string,string>;
+    protocols?:Record<string,string>;
     discovery?: boolean;
     wake?: boolean;
     windows?: boolean;

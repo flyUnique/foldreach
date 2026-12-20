@@ -160,7 +160,21 @@ Apple 工程保留原生 SwiftUI 双目标。新增端复用 TypeScript 会话�
 | HarmonyOS | 私有加密关系型数据库，安全级别 S3，禁用自动重建，按版本条件更新 |
 | 浏览器与微信控制台 | 绑定当前来源的 IndexedDB，AES-GCM 密钥不可导出。清除站点数据会丢失身份。不同浏览器、用户配置或隔离容器不共享配对 |
 
-## 0.5 会话协商与设备管理
+## 0.5 系统远程协议适配
+
+Foldreach WebRTC 是默认的跨端会话协议。桌面控制端可以对已配对且使用局域网地址的设备额外选择系统协议。该入口只是受控地启动本机已有的系统客户端，不把 RDP 或 VNC 变成 Foldreach 信令的一部分，也不替共享端开启系统服务。
+
+| 连接方式 | 控制端客户端 | 默认端口 | 目标端要求 |
+| --- | --- | --- | --- |
+| Windows RDP | Windows `mstsc.exe`，Linux `xfreerdp` 或 `wlfreerdp` | 3389 | 目标 Windows 已启用远程桌面并配置账户和防火墙 |
+| VNC | Windows TigerVNC/兼容 `vncviewer`，Linux `vncviewer`、`gvncviewer` 或 `remmina` | 5900 | 目标 Linux 或其他系统已运行受信任的 VNC 服务 |
+| Apple 屏幕共享 | macOS 系统 `open vnc://…` | 5900 | 目标 Mac 已按系统设置开启屏幕共享 |
+
+系统协议连接只接受已登记的私有 IPv4 局域网地址。启动参数使用固定的可执行文件和参数数组，不经过 shell，不接受用户名、密码或证书参数。系统客户端自己显示认证和证书提示，Foldreach 不读取这些字段。系统协议连接不会继承 Foldreach 的无人值守授权，也不支持协调服务、TURN、锁屏交接或任意公网地址。撤销 Foldreach 配对不会代替目标系统撤销 RDP/VNC 账户权限，管理员必须在目标系统分别管理。
+
+Android、HarmonyOS、浏览器和微信入口继续使用 Foldreach WebRTC。它们不假设控制端存在 Windows 或 Linux 的系统客户端，也不将任意 TCP 端口暴露给网页或小程序。
+
+## 0.6 会话协商与设备管理
 
 双方在加密的 `request.extras` 和 `grant.extras` 中交换能力。共享端只返回对方支持且当前授权允许的子集。缺失字段视为空集，未知名称不授予能力。控制端拒绝越权的响应。锁屏登录及其随后的桌面交接禁用这些扩展。用户主动停止、暂停、角色变化或授权失效时，清理本次会话、未完成的传输、音频缓冲和输入状态。
 

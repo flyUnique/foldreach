@@ -51,6 +51,18 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - 跨网设备可以刷新在线状态。启用[集中管理](control-center.md)后，协调服务可进一步限制本机授权。策略复核失败时，受管会话会结束。管理中心无法替代本机撤销授权。
 - 网络短暂中断时，双方已协商重连的普通无人值守桌面会重新校验原设备，原先仅查看的连接不会变成控制。临时邀请、锁屏登录、拒绝、主动断开和撤权不触发该流程。
 
+## 系统协议连接
+
+桌面控制端的设备卡片会在发现系统客户端后显示「系统协议」。选择已配对的局域网设备，再选择协议和端口即可打开系统客户端。Foldreach 只使用该设备簿中的私有地址来限制入口，系统客户端随后独立完成身份认证和证书检查。
+
+- Windows 控制端使用系统 `mstsc.exe` 连接 Windows RDP，目标端口默认为 `3389`。
+- Linux 控制端按安装情况使用 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`。RDP 默认 `3389`，VNC 默认 `5900`。
+- macOS 控制端的「Apple 屏幕共享」使用系统 `vnc://地址:5900` 处理目标 Mac。
+- 目标端必须由管理员提前启用服务、账户和防火墙。Foldreach 不自动开启 RDP、VNC 或屏幕共享，也不会保存系统账户密码。
+- 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
+
+这个入口与 Foldreach 远程控制会话分开计时和授权。它不会把系统账户权限写入设备簿，也不会因为 Foldreach 撤销配对而撤销目标系统账户。完成连接后请在目标系统的 RDP、VNC 或屏幕共享设置中检查会话和账户权限。
+
 ## 控制方式
 
 | 操作 | 使用方法 |

@@ -7,6 +7,7 @@ import type { HostPolicy, Permissions } from './session';
 import type { Recovery } from '../core/recovery';
 import { nextAttempt } from './retry';
 import { Invitation, Standby } from './standby';
+import type { NativeProtocol } from '../core/native-protocol';
 
 export class Workbench {
     session?: Session;
@@ -247,6 +248,13 @@ export class Workbench {
     async openViewer(key:string) {
         ensure(this.info.windows && this.book.find(key)?.route,'unauthorized');
         await invoke('openWindow',{key});
+    }
+    async launchNative(peer: Peer, protocol: NativeProtocol, port: number): Promise<void> {
+        ensure(this.info.protocols?.[protocol] && peer.route?.kind === 'lan','unauthorized');
+        await invoke('launchProtocol',{protocol,route:peer.route,port});
+        this.failure = undefined;
+        this.notice = '已打开系统远程客户端。账户、密码和证书由系统客户端单独管理。';
+        this.changed();
     }
     clearHistory() {
         return this.edit(()=>this.book.clearHistory(),'已清空本机连接记录');

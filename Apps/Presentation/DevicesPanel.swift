@@ -1,6 +1,9 @@
 import SwiftUI
 import ReachCore
 import ReachMesh
+#if os(macOS)
+import AppKit
+#endif
 
 struct DevicesPanel: View {
     let model: DeskModel
@@ -103,6 +106,12 @@ struct DevicesPanel: View {
                                 .buttonStyle(.bordered).controlSize(.large)
                             Button("控制") { model.join(peer, secret: nil, mode: .control) }
                                 .buttonStyle(PrimaryStyle())
+                            #if os(macOS)
+                            if case .lan = route {
+                                Button("Apple 屏幕共享") { openScreenSharing(route) }
+                                    .buttonStyle(.bordered).controlSize(.large)
+                            }
+                            #endif
                         }
                         .disabled(model.changing)
                     }
@@ -234,6 +243,19 @@ struct DevicesPanel: View {
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
         }
     }
+
+    #if os(macOS)
+    private func openScreenSharing(_ route: Route) {
+        guard case .lan(let address) = route,
+              let url = URL(string: "vnc://\(address):5900") else {
+            model.notice = "Apple 屏幕共享只支持局域网地址。"
+            return
+        }
+        if !NSWorkspace.shared.open(url) {
+            model.notice = "无法打开 Apple 屏幕共享，请检查系统共享设置。"
+        }
+    }
+    #endif
 }
 
 private struct RouteEditor: View {

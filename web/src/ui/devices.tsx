@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cable, ChevronRight, CirclePause, Globe2, Monitor, MonitorCheck, MonitorSmartphone, Play, RefreshCw,
     ShieldCheck, Trash2, PanelsTopLeft, Power, PencilLine, Search, FileUp } from 'lucide-preact';
 import { Peer, normalizeMac } from '../core/book';
+import { nativePort, nativeProtocolLabels, type NativeProtocol, validNativePort } from '../core/native-protocol';
 import type { Permissions } from '../workspace/session';
 import { maxFile, safeFilename } from '../core/transfer';
 import type { Feature } from '../core/features';
@@ -106,6 +107,32 @@ export function AddressEditor({desk,action,peer,close}:Props & {action:Editor;pe
     </Dialog>;
 }
 
+function NativeProtocolDialog({desk,peer,close}:Props & {peer:Peer;close:()=>void}) {
+    const available = Object.keys(desk.info.protocols ?? {}) as NativeProtocol[];
+    const [protocol,setProtocol] = useState<NativeProtocol>(available[0] ?? 'vnc');
+    const [port,setPort] = useState(String(nativePort(available[0] ?? 'vnc')));
+    const [error,setError] = useState(false);
+    useEffect(() => { setPort(String(nativePort(protocol))); },[protocol]);
+    const submit = () => {
+        const value = Number(port);
+        if (!peer.route || peer.route.kind !== 'lan' || !validNativePort(value)) { setError(true); return; }
+        void desk.launchNative(peer,protocol,value).then(close).catch(() => setError(true));
+    };
+    return <Dialog title="系统远程协议" close={close}>
+        <div class="row callout"><Monitor size={20}/><b class="mono">{shortID(peer.key)}</b>
+            <small>{peer.route?.address}</small></div>
+        {available.length ? <>
+            <label>连接方式<select value={protocol} onChange={event=>setProtocol(event.currentTarget.value as NativeProtocol)}>
+                {available.map(item=><option key={item} value={item}>{nativeProtocolLabels[item]}</option>)}
+            </select></label>
+            <label>服务端口<input inputMode="numeric" value={port} onInput={event=>setPort(event.currentTarget.value)}/></label>
+            <p>系统客户端会单独处理账户、密码和证书。Foldreach 不会读取、保存或转发这些凭据。目标电脑必须已启用对应服务。</p>
+            {error && <p class="warning" role="alert">无法启动系统客户端，请检查地址、端口和本机客户端安装。</p>}
+            <button class="primary" onClick={submit}>打开系统客户端</button>
+        </> : <p>本机没有发现可用的系统远程客户端。</p>}
+    </Dialog>;
+}
+
 export function StandbyPanel({desk,manage}: Props & {manage?:()=>void}) {
     if (!desk.info.host || desk.info.portal || !desk.granted) return null;
     const ready = desk.standby?.active ?? 0;
@@ -151,7 +178,7 @@ function Profile({desk,peer,close}:Props & {peer:Peer;close:()=>void}) {
 }
 
 function Device({desk,peer,quick=false}: Props & {peer:Peer;quick?:boolean}) {
-    const [dialog,setDialog] = useState<Editor|'remove'|'profile'>();
+    const [dialog,setDialog] = useState<Editor|'remove'|'profile'|'protocol'>();
     const close = () => setDialog(undefined);
     const status = desk.online.get(peer.key);
     const hint=peer.route?.kind==='lan'?desk.nearby.get(peer.key):undefined;
@@ -189,6 +216,8 @@ function Device({desk,peer,quick=false}: Props & {peer:Peer;quick?:boolean}) {
         {peer.route && <div class="row wrap">
             <button disabled={desk.changing} onClick={() => connect('view')}>仅查看</button>
             <button disabled={desk.changing} class="primary" onClick={() => connect('control')}>控制</button>
+            {!quick && peer.route.kind === 'lan' && Object.keys(desk.info.protocols ?? {}).length > 0 &&
+                <button disabled={desk.changing} onClick={() => setDialog('protocol')}>系统协议</button>}
             {!quick && desk.info.windows && <button aria-label="独立窗口查看" onClick={()=>act(desk,()=>desk.openViewer(peer.key))}>
                 <PanelsTopLeft size={17}/>独立查看</button>}
             {!quick && desk.info.wake && peer.mac && peer.route.kind==='lan' && <button onClick={()=>act(desk,()=>desk.wake(peer.key))}>
@@ -225,6 +254,7 @@ function Device({desk,peer,quick=false}: Props & {peer:Peer;quick?:boolean}) {
             <p>这会删除本机保存的 {id} 和对应授权。对端保存的授权需要在对端撤销。</p>
             <div class="row"><button class="grow" onClick={close}>取消</button>
                 <button class="danger solid grow" onClick={() => { close(); void desk.remove(peer.key); }}>移除设备</button></div></Dialog>
+            : dialog === 'protocol' ? <NativeProtocolDialog desk={desk} peer={peer} close={close}/>
             : dialog && <AddressEditor desk={desk} action={dialog} peer={peer} close={close}/>}
     </div>;
 }

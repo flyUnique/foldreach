@@ -8,6 +8,7 @@ const {BookStore} = require('./book.cjs');
 const {SaveDialog,LoginItem,canRecover,configureRenderer}=require('./settings.cjs');
 const {Discovery,Wake,adapters}=require('./lan.cjs');
 const {ViewerWindows}=require('./viewer.cjs');
+const {available:availableProtocols,launchNative,probeNative}=require('./protocols.cjs');
 
 const windows = process.platform === 'win32';
 const url='foldreach://app/index.html';
@@ -112,7 +113,13 @@ async function handle(data) {
     case 'info':
         return {platform,host:true,addresses:addresses(),...status(),camera:false,windows:true,
             autostart:login.active(),updates:!!updater?.enabled,adapters:adapters(),
+            protocols:availableProtocols(process.platform),
             discovery:true,wake:true};
+    case 'launchProtocol':
+        if (!status().unlocked) throw Error('permission');
+        if (typeof data.protocol !== 'string' || !data.route || data.route.kind !== 'lan') throw Error('invalid');
+        await probeNative({protocol:data.protocol,host:data.route.address,port:data.port});
+        return launchNative({platform:process.platform,protocol:data.protocol,host:data.route.address,port:data.port});
     case 'discover':
         if(!status().unlocked) throw Error('permission');
         return nearby.browse(JSON.parse(book.read()).peers);
