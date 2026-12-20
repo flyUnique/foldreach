@@ -51,6 +51,11 @@ while [[ "${#queue[@]}" -gt 0 ]]; do
     done < <(printf '%s\n' "$dependencies" | tail -n +2 | awk '{print $1}')
 done
 
+for dylib in "$frameworks"/*.dylib; do
+    [[ -e "$dylib" ]] || continue
+    codesign --force --sign - --timestamp=none "$dylib"
+done
+codesign --force --sign - --timestamp=none "$helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP"
 codesign --force --sign - --timestamp=none "$helpers/mfreerdp.app"
 test -x "$helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP"
 printf 'Embedded FreeRDP %s\n' "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$helpers/mfreerdp.app/Contents/Info.plist" 2>/dev/null || printf 'unknown')"
