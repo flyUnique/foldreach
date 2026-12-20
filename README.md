@@ -162,9 +162,12 @@ FOLDREACH_WINDOWS_FIRST=1 scripts/test-windows-compat.sh --zip --weak=2500 --jit
 ```sh
 python3 -B scripts/test-mac-resources.py --weak=2500
 python3 -B scripts/test-mac-resources.py --weak=1500 --pages --jitter
+python3 scripts/qa/macos-rdp-retest.py --host 192.168.1.20 --connect --interactive
 ```
 
 第一条依次测试快滚和切页，第二条只测切页。查看 `last_edge` 与 `min_edge` 判断接收端实际分辨率。`switch_ms` 保留 11 次切换的顺序，漏页的位置记为 `null`。可同时检查最慢一次的 `switch_max_ms` 和漏页数 `missed`。首帧和切换覆盖整段，普通帧时延与资源统计取末段稳定窗口。Mac 的时延止于解码，Linux 的时延止于浏览器预计显示时刻，两种口径分开比较。
+
+`macos-rdp-retest.py` 会检测 Microsoft Remote Desktop、Windows App 和 FreeRDP，校验 RDP URI 并探测 Windows 的 X.224 响应。加上 `--connect --interactive` 后还会启动系统客户端、检查到目标端口的 established 连接，并要求确认已经看到 Windows 桌面。脚本不接收或记录密码。
 
 使用 Xcode 及其自带的 Swift 工具链。首次构建需要下载 [WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0)，SwiftPM 按清单内的 SHA-256 校验二进制。iOS 的系统登录使用 [RoyalVNCKit](https://github.com/royalapplications/royalvnc/tree/090b96eddeee183e9fec293c5cd881d302a4349d)。请同时保留根目录和 Xcode 工作区的 `Package.resolved`。
 
