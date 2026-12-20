@@ -7,9 +7,23 @@ xcodebuild -project Foldreach.xcodeproj -scheme 'Foldreach Mac' -configuration R
     -disableAutomaticPackageResolution -skipPackageUpdates build
 app=".build/Xcode/Build/Products/Release/Foldreach.app"
 scripts/verify-macos.sh "$app"
+if [[ "${FOLDREACH_SKIP_FREERDP:-0}" != 1 ]]; then
+    if [[ "${FOLDREACH_BUILD_FREERDP:-1}" == 1 ]]; then
+        FOLDREACH_FREERDP_APP="$(scripts/build-freerdp-macos.sh)"
+    fi
+    if [[ -n "${FOLDREACH_FREERDP_APP:-}" ]]; then
+        scripts/bundle-freerdp-macos.sh "$app" "$FOLDREACH_FREERDP_APP"
+    else
+        echo 'The macOS package must contain MacFreeRDP. Use FOLDREACH_SKIP_FREERDP=1 only for a local development package.' >&2
+        exit 2
+    fi
+fi
 work="$(mktemp -d "$PWD/dist/package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 ditto --norsrc "$app" "$work/Foldreach.app"
+if [[ -d "$work/Foldreach.app/Contents/Helpers/mfreerdp.app" ]]; then
+    codesign --verify --deep --strict "$work/Foldreach.app/Contents/Helpers/mfreerdp.app"
+fi
 # Keep the Xcode dSYM locally. A distribution binary must not expose the build machine's object paths.
 binary="$work/Foldreach.app/Contents/MacOS/Foldreach"
 codesign --remove-signature "$binary"

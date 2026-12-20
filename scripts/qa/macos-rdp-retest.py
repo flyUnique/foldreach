@@ -25,7 +25,7 @@ from urllib.parse import unquote, urlsplit
 
 
 RDP_X224_REQUEST = bytes.fromhex("030000130ee000000000000100080003000000")
-CLIENT_ORDER = ("microsoft-remote-desktop", "windows-app", "freerdp")
+CLIENT_ORDER = ("bundled-freerdp", "microsoft-remote-desktop", "windows-app", "freerdp")
 
 
 @dataclass(frozen=True)
@@ -110,8 +110,23 @@ def _executable_candidates(names: Iterable[str]) -> Path | None:
     return None
 
 
+def _bundled_freerdp() -> Path | None:
+    configured = os.environ.get("FOLDREACH_APP_BUNDLE")
+    roots = [Path(configured)] if configured else []
+    roots.extend((Path("/Applications/Foldreach.app"), Path.home() / "Applications/Foldreach.app"))
+    for root in roots:
+        executable = root / "Contents/Helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP"
+        if executable.is_file() and os.access(executable, os.X_OK):
+            return executable
+    return None
+
+
 def detect_clients() -> dict[str, Client | None]:
     return {
+        "bundled-freerdp": (
+            Client("bundled-freerdp", binary)
+            if (binary := _bundled_freerdp()) else None
+        ),
         "microsoft-remote-desktop": (
             Client("microsoft-remote-desktop", app)
             if (app := _first_app(
@@ -286,7 +301,7 @@ def run(args: argparse.Namespace, *, clients: dict[str, Client | None] | None = 
                 report["error"] = "client_launch_failed"
             else:
                 sleeper(args.wait_seconds)
-                pids = [process.pid] if selected.kind == "freerdp" else _process_ids_for_path(selected.path)
+                pids = [process.pid] if selected.kind in ("bundled-freerdp", "freerdp") else _process_ids_for_path(selected.path)
                 report["transport_established"] = _has_established_socket(args.host, args.port, pids)
                 if args.interactive:
                     if report["transport_established"] is True:
@@ -303,7 +318,7 @@ def run(args: argparse.Namespace, *, clients: dict[str, Client | None] | None = 
                     report["error"] = "lsof_unavailable"
                 else:
                     report["error"] = "client_did_not_establish_session"
-                if selected.kind == "freerdp" and not args.keep_open and process.poll() is None:
+                if selected.kind in ("bundled-freerdp", "freerdp") and not args.keep_open and process.poll() is None:
                     process.terminate()
     return (0 if report["status"] == "passed" else 1), report
 

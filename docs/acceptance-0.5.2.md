@@ -322,7 +322,7 @@ python3 -m unittest scripts/qa/test_macos_rdp_retest.py
 
 测试覆盖客户端发现、RDP/VNC/Apple 参数构造、私有地址和端口校验、无凭据启动、RFB/RDP 首部探测及启动失败回收。当前隔离环境没有原生 Windows RDP 服务、TigerVNC 或 FreeRDP，因此未宣称真实系统客户端已连接到生产服务。原生复测仍需在目标系统分别启用 RDP 或 VNC 后执行。
 
-macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <私有 IPv4> --connect --interactive`。脚本自动检测 Microsoft Remote Desktop、Windows App 和 FreeRDP，校验 `rdp://` URI，发送无凭据的 X.224 探测，再检查客户端是否建立到目标端口的传输连接。`--interactive` 还要求操作者确认已经看到 Windows 桌面。密码始终留在系统客户端的认证流程中。
+macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <私有 IPv4> --connect --interactive`。正式包由 `scripts/package-macos.sh` 生成，脚本默认把 FreeRDP 原生 Cocoa 客户端内置到包内，无需用户另装客户端。脚本自动检测内置客户端、Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 `rdp://` URI，发送无凭据的 X.224 探测，再检查客户端是否建立到目标端口的传输连接。`--interactive` 还要求操作者确认已经看到 Windows 桌面。密码始终留在客户端认证流程中。
 
 - SwiftPM 的调试构建通过 127 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。

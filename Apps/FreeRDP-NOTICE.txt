@@ -1,0 +1,11 @@
+Foldreach bundles the native macOS client from FreeRDP when a release is built
+with FOLDREACH_FREERDP_APP or FOLDREACH_BUILD_FREERDP.
+
+FreeRDP is Copyright The FreeRDP Project and contributors. It is
+licensed under the Apache License, Version 2.0. The source and license are
+available at https://github.com/FreeRDP/FreeRDP and
+https://www.apache.org/licenses/LICENSE-2.0.
+
+The bundled client remains a separate FreeRDP application inside the Foldreach
+bundle. It receives only the validated /v:host:port argument. Foldreach does
+not pass or store account passwords.

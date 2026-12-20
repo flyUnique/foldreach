@@ -268,7 +268,7 @@ struct DevicesPanel: View {
             return
         }
         if !MacNativeProtocols.openRDP(endpoint) {
-            model.notice = "无法打开 Windows RDP，请安装 Microsoft Remote Desktop 或 FreeRDP。"
+            model.notice = "无法启动 Windows RDP，请检查内置组件或系统客户端。"
         }
     }
     #endif
@@ -276,6 +276,14 @@ struct DevicesPanel: View {
 
 #if os(macOS)
 private enum MacNativeProtocols {
+    private static var bundledFreeRDP: (executable: URL, app: URL)? {
+        let app = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/mfreerdp.app", isDirectory: true)
+        let executable = app.appendingPathComponent("Contents/MacOS/MacFreeRDP")
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
+        return (executable, app)
+    }
+
     private static let microsoftBundleIDs = [
         "com.microsoft.rdc.macos",
         "com.microsoft.rdc.macos.beta",
@@ -291,7 +299,7 @@ private enum MacNativeProtocols {
         return NSWorkspace.shared.urlForApplication(toOpen: uri)
     }
 
-    private static var freeRDP: URL? {
+    private static var externalFreeRDP: URL? {
         let fixed = [
             "/opt/homebrew/bin/xfreerdp",
             "/opt/homebrew/bin/xfreerdp3",
@@ -309,18 +317,29 @@ private enum MacNativeProtocols {
         return nil
     }
 
-    static var rdpAvailable: Bool { microsoftRemoteDesktop != nil || freeRDP != nil }
+    static var rdpAvailable: Bool {
+        bundledFreeRDP != nil || microsoftRemoteDesktop != nil || externalFreeRDP != nil
+    }
 
     static func openRDP(_ endpoint: NativeRemoteEndpoint) -> Bool {
+        if let bundled = bundledFreeRDP,
+           launchFreeRDP(bundled.executable, workingDirectory: bundled.app, endpoint: endpoint) {
+            return true
+        }
         if microsoftRemoteDesktop != nil,
            let url = URL(string: endpoint.rdpURI),
            NSWorkspace.shared.open(url) {
             return true
         }
-        guard let freeRDP else { return false }
+        guard let freeRDP = externalFreeRDP else { return false }
+        return launchFreeRDP(freeRDP, workingDirectory: nil, endpoint: endpoint)
+    }
+
+    private static func launchFreeRDP(_ executable: URL, workingDirectory: URL?, endpoint: NativeRemoteEndpoint) -> Bool {
         let process = Process()
-        process.executableURL = freeRDP
+        process.executableURL = executable
         process.arguments = ["/v:\(endpoint.host):\(endpoint.port)"]
+        process.currentDirectoryURL = workingDirectory
         do {
             try process.run()
             return true

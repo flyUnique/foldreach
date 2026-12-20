@@ -58,7 +58,7 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - Windows 控制端使用系统 `mstsc.exe` 连接 Windows RDP，目标端口默认为 `3389`。
 - Linux 控制端按安装情况使用 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`。RDP 默认 `3389`，VNC 默认 `5900`。
 - macOS 控制端的「Apple 屏幕共享」使用系统 `vnc://地址:5900` 处理目标 Mac。
-- macOS 控制端连接 Windows 时优先打开 Microsoft Remote Desktop 注册的 `rdp://` 处理器，没有该处理器时使用 PATH 或常见 Homebrew 路径中的 `xfreerdp` 或 `xfreerdp3`。
+- macOS 控制端连接 Windows 时优先使用 Foldreach 包内的 FreeRDP 原生 Cocoa 客户端。开发包未携带该组件时，才打开 Microsoft Remote Desktop 注册的 `rdp://` 处理器，或使用 PATH 和常见 Homebrew 路径中的 `xfreerdp`、`xfreerdp3`。
 - 目标端必须由管理员提前启用服务、账户和防火墙。Foldreach 不自动开启 RDP、VNC 或屏幕共享，也不会保存系统账户密码。
 - 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
 

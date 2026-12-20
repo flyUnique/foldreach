@@ -85,7 +85,7 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 - **画面与声音** 工具栏支持缩放、平移、查看连接情况和调整画质。切换显示器、播放系统声音需要共享端分别授权，并受平台能力限制。普通桌面默认无声音，不采集麦克风。
 - **传输** 控制会话可以按次发送文字或文件，单次文件上限 32 MiB，文字上限 64 KiB。接收方确认并通过摘要校验后，再手动复制或保存。传输不会持续同步系统剪贴板。无人值守接入也不会自动接收文件。
 - **断网恢复** 已授权并协商重连的普通桌面可在网络短暂中断时尝试重新接入。新连接固定原设备，重新验证身份，权限不超过原会话。手动邀请、系统登录、拒绝或主动结束不会自动重试。
-- **系统远程协议** 桌面控制端可对已配对的局域网设备选择外部协议。Windows 控制端使用系统 `mstsc.exe`，Linux 控制端使用已安装的 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`，Mac 控制端可打开 Apple「屏幕共享」，也可通过 Microsoft Remote Desktop 的 `rdp://` 处理器或本机 FreeRDP 连接 Windows。目标电脑必须提前启用对应服务并单独配置系统账户权限。该入口只在本机发现可用客户端时显示，跨网地址、手机、鸿蒙、浏览器和微信继续使用 Foldreach WebRTC。
+- **系统远程协议** 桌面控制端可对已配对的局域网设备选择外部协议。Windows 控制端使用系统 `mstsc.exe`，Linux 控制端使用已安装的 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`，Mac 控制端优先使用随 Foldreach 打包的 FreeRDP 原生客户端，再回退到 Microsoft Remote Desktop 的 `rdp://` 处理器或外部 FreeRDP。目标电脑必须提前启用对应服务并单独配置系统账户权限。该入口只在本机发现可用客户端时显示，跨网地址、手机、鸿蒙、浏览器和微信继续使用 Foldreach WebRTC。
 - **多台设备** 在「已配对设备」设置备注、分组或搜索，按需用独立窗口同时查看多台电脑。Mac 最多四个额外查看窗口，Windows、Linux 最多五个。同一台共享端一次只接待一个会话。
 - **设备管理** 有条件的桌面端可手动发送局域网唤醒包，对方需预先配置硬件和网络。短标识、在线状态和发现结果都不能代替身份核对。需要统一限制跨网授权时，请由共享端为指定设备单独选择[集中管理](docs/control-center.md)。
 - **身份备份** 「设置」可用单独的口令加密备份。恢复到未使用的新设备簿后，本机无人值守暂停，入站授权不会迁移。身份私钥仍可用于访问其他已授权电脑，请妥善保管备份，迁移后停用旧实例，丢失时从其他共享端撤权。
@@ -163,11 +163,14 @@ FOLDREACH_WINDOWS_FIRST=1 scripts/test-windows-compat.sh --zip --weak=2500 --jit
 python3 -B scripts/test-mac-resources.py --weak=2500
 python3 -B scripts/test-mac-resources.py --weak=1500 --pages --jitter
 python3 scripts/qa/macos-rdp-retest.py --host 192.168.1.20 --connect --interactive
+scripts/package-macos.sh
 ```
 
 第一条依次测试快滚和切页，第二条只测切页。查看 `last_edge` 与 `min_edge` 判断接收端实际分辨率。`switch_ms` 保留 11 次切换的顺序，漏页的位置记为 `null`。可同时检查最慢一次的 `switch_max_ms` 和漏页数 `missed`。首帧和切换覆盖整段，普通帧时延与资源统计取末段稳定窗口。Mac 的时延止于解码，Linux 的时延止于浏览器预计显示时刻，两种口径分开比较。
 
-`macos-rdp-retest.py` 会检测 Microsoft Remote Desktop、Windows App 和 FreeRDP，校验 RDP URI 并探测 Windows 的 X.224 响应。加上 `--connect --interactive` 后还会启动系统客户端、检查到目标端口的 established 连接，并要求确认已经看到 Windows 桌面。脚本不接收或记录密码。
+`macos-rdp-retest.py` 会优先检测 Foldreach 包内的 FreeRDP，再检测 Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 RDP URI 并探测 Windows 的 X.224 响应。加上 `--connect --interactive` 后还会启动客户端、检查到目标端口的 established 连接，并要求确认已经看到 Windows 桌面。脚本不接收或记录密码。
+
+正式 macOS 包使用 `scripts/package-macos.sh`，脚本默认构建并将固定版本的 FreeRDP 原生 Cocoa 客户端放进 `Foldreach.app/Contents/Helpers/mfreerdp.app`。构建机需要 CMake，最终用户无需另装 FreeRDP、Microsoft Remote Desktop 或 Windows App。仅本地不带该组件的开发包可显式设置 `FOLDREACH_SKIP_FREERDP=1`。
 
 使用 Xcode 及其自带的 Swift 工具链。首次构建需要下载 [WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0)，SwiftPM 按清单内的 SHA-256 校验二进制。iOS 的系统登录使用 [RoyalVNCKit](https://github.com/royalapplications/royalvnc/tree/090b96eddeee183e9fec293c5cd881d302a4349d)。请同时保留根目录和 Xcode 工作区的 `Package.resolved`。
 

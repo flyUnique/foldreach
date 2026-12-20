@@ -89,6 +89,20 @@ class MacOSRDPTest(unittest.TestCase):
             self.assertEqual(found, app)
             self.assertEqual(calls[0][-1], 'kMDItemCFBundleIdentifier == "com.microsoft.windowsapp"c')
 
+    def test_bundled_freerdp_detection_uses_foldreach_bundle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Foldreach.app"
+            executable = root / "Contents/Helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"#! /bin/sh\n")
+            executable.chmod(0o700)
+            with patch.dict(MODULE.os.environ, {"FOLDREACH_APP_BUNDLE": str(root)}, clear=False):
+                found = MODULE._bundled_freerdp()
+            self.assertEqual(found, executable)
+            self.assertEqual(MODULE.choose_client(
+                {"bundled-freerdp": MODULE.Client("bundled-freerdp", executable)}, "auto"
+            ).kind, "bundled-freerdp")
+
     def test_report_is_mode_six_hundred(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "report.json"
