@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>Foldreach · 本地交付包 @@VERSION@@</title>
+    <style>
+    :root {
+        color-scheme: light dark;
+        --paper:#f7f8fc; --surface:white; --ink:#191d39; --soft:#586079;
+        --line:#e1e4ef; --accent:#4545c4; --fill:#5354de; --tint:#efefff; --teal:#12664d;
+        font: 16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    }
+    @media(prefers-color-scheme:dark) {
+        :root { --paper:#131523; --surface:#1c2031; --ink:#f3f4ff; --soft:#bec4dc; --line:#333953;
+          --accent:#b7bbff; --fill:#5354de; --tint:#292c4f; --teal:#77e0bd }
+    }
+    * { box-sizing:border-box }
+    body { background:var(--paper); color:var(--ink); margin:0; overflow-wrap:anywhere }
+    header,main,footer { width:min(1040px,92vw); margin:auto }
+    header,.brand,nav,.buttons,.pair,h2,footer { display:flex; gap:.8rem; flex-wrap:wrap; align-items:center }
+    header { justify-content:space-between; padding:1.4rem 0; border-bottom:1px solid var(--line) }
+    header svg { width:2.4rem; height:2.4rem }
+    strong { font-size:1.25rem; letter-spacing:-.03em }
+    small,p,footer { color:var(--soft) }
+    small { font-size:.875rem }
+    nav { gap:.35rem 1.25rem }
+    nav a { color:var(--soft) }
+    a { text-decoration:none; color:var(--accent); font-weight:580; border-radius:6px }
+    a:hover { text-decoration:underline; text-underline-offset:.2em }
+    :focus-visible { outline:3px solid var(--accent); outline-offset:4px }
+    h1,h2,h3,p { margin:0 }
+    h1 { font-size:clamp(1.9rem,4vw,2.85rem); line-height:1.25; letter-spacing:-.04em; margin:.75rem 0 }
+    h2 { font-size:1.36rem; margin-bottom:.85rem; gap:.6rem; line-height:1.4 }
+    h3 { font-size:1.1rem; line-height:1.4 }
+    h2 span { color:var(--accent); font-size:.88rem; font-weight:600; font-variant-numeric:tabular-nums }
+    section { scroll-margin-top:1.5rem; margin-bottom:2.6rem }
+    .intro { display:grid; grid-template-columns:1.7fr 1fr; align-items:center; gap:2.5rem; padding-top:2.8rem }
+    .status { font-size:.86rem; font-weight:600; color:var(--teal); display:flex; align-items:center; gap:.55rem }
+    .status:before { content:""; width:.56rem; height:.56rem; background:currentColor; border-radius:50% }
+    .buttons { margin-top:1.4rem }
+    .buttons a { padding:.74rem 1.1rem; border-radius:.72rem; border:1px solid var(--line); background:var(--surface) }
+    .buttons a:first-child { background:var(--fill); color:white; border-color:var(--fill) }
+    .buttons a:hover,.pair a:hover { text-decoration:none; box-shadow:0 0 0 2px var(--accent) }
+    aside { background:var(--tint); padding:1.5rem; border-radius:1.1rem }
+    ol { margin:.85rem 0 0; padding-left:1.6rem }
+    li { padding-left:.25rem }
+    li+li { margin-top:.5rem }
+    li::marker { font-weight:600; color:var(--accent) }
+    code { font: .875rem/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace; overflow-wrap:anywhere }
+    .sheet { border:1px solid var(--line); border-radius:1rem; background:var(--surface) }
+    article { display:grid; grid-template-columns:1fr 1.55fr; gap:1.4rem; align-items:center; padding:1.35rem 1.5rem }
+    article+article { border-top:1px solid var(--line) }
+    article p { margin-top:.32rem; font-size:.93rem }
+    .pair { justify-content:flex-end; gap:.6rem }
+    .pair a { display:flex; flex-direction:column; border:1px solid var(--line); font-size:.94rem; padding:.58rem .8rem;
+        border-radius:.68rem; min-width:7.1rem }
+    .pair small { font-weight:400; font-size:.8rem; font-variant-numeric:tabular-nums }
+    .note { margin-top:1rem; font-size:.94rem }
+    footer { border-top:1px solid var(--line); padding:1.5rem 0 3rem; justify-content:space-between; font-size:.88rem }
+    @media(max-width:900px) {
+        .intro { grid-template-columns:1fr; gap:1.4rem; padding-top:2rem; margin-bottom:2rem }
+        article { grid-template-columns:1fr; gap:1rem }
+        .pair { justify-content:flex-start }
+    }
+    @media(max-width:560px) {
+        header,nav { gap:.85rem }
+        header { padding:1rem 0 }
+        nav { font-size:.94rem }
+        article,aside { padding:1rem }
+        .pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)) }
+        .pair a { min-width:0 }
+        .buttons { align-items:stretch; flex-direction:column; text-align:center }
+    }
+    </style>
+</head>
+<body>
+<header id="top">
+    <div class="brand">@@MARK@@ <strong>Foldreach</strong><small>@@VERSION@@ · 构建 @@BUILD@@</small></div>
+    <nav aria-label="包内导航"><a href="#desktop">电脑</a><a href="#mobile">移动端</a><a href="#gateway">网页与网关</a><a href="#source">源码与签名</a></nav>
+</header>
+<main>
+    <section class="intro" aria-labelledby="title">
+        <div>
+            <div class="status">本地交付 · 未对外发布</div>
+            <h1 id="title">连接自己的设备</h1>
+            <p>同一局域网内，安装客户端就能开始配对。跨网连接可在自己的 Linux 主机上部署协调与中继服务。</p>
+            <div class="buttons">
+                <a href="@@SERVER@@" download>自部署包　@@SIZE@@</a>
+                <a href="START-HERE.md">阅读部署步骤</a>
+            </div>
+        </div>
+        <aside>
+            <h3>第一次连接</h3>
+            <ol>
+                <li>在被控电脑开启邀请，控制端扫码或粘贴配对码。</li>
+                <li>双方核对校验码，默认仅查看。</li>
+                <li>需免确认重连时，在共享端为这台设备单独授权。</li>
+            </ol>
+        </aside>
+    </section>
+    @@SECTIONS@@
+    <section id="source">
+        <h2><span>04</span> 源码与签名</h2>
+        <div class="sheet">@@SOURCE@@</div>
+        <p class="note">解压源码，在根目录执行 <code>python3 -B release/verify.py</code>，再查看 <code>docs/release.md</code>。运行 <code>python3 -B release/preflight.py</code> 可盘点签名材料。正式证书、站点密钥和应用商店账号由部署者提供。</p>
+    </section>
+</main>
+<footer>
+    <span>共 @@COUNT@@ 份交付文件 · <a href="SHA256SUMS">查看 SHA-256 清单</a> · 请先通过可信渠道核对来源</span>
+    <a href="#top">回到顶部 ↑</a>
+</footer>
+</body>
+</html>

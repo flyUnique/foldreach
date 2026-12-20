@@ -1,0 +1,7 @@
+{
+    "name": "foldreach-harmonyos",
+    "modelVersion": "5.0.0",
+    "version": "0.5.2",
+    "description": "Foldreach 远程桌面",
+    "dependencies": {}
+}

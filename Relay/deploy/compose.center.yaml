@@ -1,0 +1,54 @@
+# Invoke through ops.py to validate values and provide owner-only absolute paths.
+services:
+  coordinator:
+    image: "${FOLDREACH_PYTHON_IMAGE:-python:3.12.13-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36}"
+    network_mode: "${NETWORK:?}"
+    user: "${SERVICE_UID:?}:${SERVICE_GID:?}"
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["python", "-B", "/app/server.py"]
+    environment:
+      CONTROL_CENTER: "1"
+      CONTROL_STANDBY: "1"
+      STATE_DIR: /state
+      CERT_FILE: /tls/fullchain.pem
+      KEY_FILE: /tls/privkey.pem
+      HOST_TOKEN_FILE: /keys/host-token
+      TURN_SECRET_FILE: /keys/turn-secret
+      ADMIN_TOKEN_FILE: /keys/admin-token
+      METRICS_TOKEN_FILE: /keys/metrics-token
+      BIND: "${BIND:?}"
+      SIGNAL_DOMAIN: "${SIGNAL_DOMAIN:?}"
+      TURN_HOSTS: "${TURN_HOSTS:?}"
+      TURN_PROBE_INTERVAL: "${TURN_PROBE_INTERVAL:?}"
+      RELAY_ONLY: "${RELAY_ONLY:?}"
+      ADMIN_PORT: "${ADMIN_PORT:?}"
+      ADMIN_ORIGIN: "${ADMIN_ORIGIN:-}"
+      DEFAULT_CAP: "${DEFAULT_CAP:?}"
+      MAX_CONNECTIONS: "${MAX_CONNECTIONS:?}"
+      MAX_WAITING: "${MAX_WAITING:?}"
+      MAX_GRANTS: "${MAX_GRANTS:?}"
+      REQUESTS_PER_MINUTE: "${REQUESTS_PER_MINUTE:?}"
+      AUDIT_DAYS: "${AUDIT_DAYS:?}"
+      AUDIT_LIMIT: "${AUDIT_LIMIT:?}"
+    volumes:
+      - ../server.py:/app/server.py:ro
+      - ../center.py:/app/center.py:ro
+      - ../admin.py:/app/admin.py:ro
+      - ../panel:/app/panel:ro
+      - ./probe.py:/app/probe.py:ro
+      - "${SERVICE_HOME:?}/tls:/tls:ro"
+      - "${SERVICE_HOME:?}/keys:/keys:ro"
+      - type: bind
+        source: "${SERVICE_HOME:?}/state"
+        target: /state
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-B", "/app/probe.py", "ready"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

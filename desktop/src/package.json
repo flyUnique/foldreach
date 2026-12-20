@@ -1,0 +1,8 @@
+{
+    "name": "foldreach",
+    "productName": "Foldreach",
+    "version": "0.5.2",
+    "build": 7,
+    "private": true,
+    "main": "main.cjs"
+}

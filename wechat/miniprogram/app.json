@@ -1,0 +1,12 @@
+{
+    "pages": ["pages/home/index", "pages/controller/index"],
+    "window": {
+        "navigationBarTitleText": "Foldreach",
+        "navigationBarBackgroundColor": "@nav",
+        "navigationBarTextStyle": "@ink",
+        "backgroundColor": "@nav"
+    },
+    "themeLocation": "theme.json",
+    "darkmode": true,
+    "style": "v2"
+}

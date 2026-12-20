@@ -1,0 +1,53 @@
+.banner {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(118deg, #4437c7 0%, #544fe3 52%, #3378dc 100%);
+    color: #fff;
+    border-radius: 22px;
+    padding: 21px;
+}
+.brand, .row, .step { display: flex; align-items: center; }
+.brand { font-weight: 600; }
+.icon { width: 32px; height: 32px; margin-right: 6px; }
+.heading { margin: 16px 0 4px; font-size: 26px; font-weight: 650; line-height: 1.24; }
+.intro { font-size: 14px; color: #f3f4ff; }
+.orbit {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.23);
+    right: -104px;
+    top: -12px;
+}
+.outer { width: 221px; height: 221px; }
+.inner { width: 150px; height: 150px; right: -68px; top: 23px; border-style: dashed; }
+.dot { position: absolute; background: #7ff1de; border-radius: 50%; width: 10px; height: 10px; top: 34px; right: 60px; }
+.row { justify-content: space-between; margin-top: -7px; }
+.row button.link { width: auto; margin: 0; padding: 12px 0 12px 12px; font-size: 15px; }
+button.forget { font-size: 14px; margin: 4px 0 -10px; }
+.field {
+    background: #f3f5f9;
+    padding: 0 14px;
+    margin-top: 8px;
+    height: 48px;
+    border-radius: 12px;
+}
+.step { align-items: flex-start; margin-top: 14px; font-size: 15px; }
+.number {
+    background: #eef0ff;
+    color: #4748cc;
+    font-size: 14px;
+    font-weight: 600;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    text-align: center;
+    margin-right: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.caption { color: #60677c; font-size: 13px; margin: 16px 5px 0; }
+@media (prefers-color-scheme: dark) {
+    .field { background: #272c40; }
+    .number { color: #b9bcff; background: #303259; }
+    .caption { color: #b4bbcf; }
+}

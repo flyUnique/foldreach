@@ -1,0 +1,23 @@
+# One node per installation, a separate private directory for each.
+services:
+  turn:
+    image: "${FOLDREACH_TURN_IMAGE:-coturn/coturn@sha256:a00afb5b4890de4df22bbe70379c6b316685dffee297d53cac1271dcb91fab93}"
+    network_mode: "${NETWORK:?}"
+    user: "${SERVICE_UID:?}:${SERVICE_GID:?}"
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    # The pinned turnserver executable requests this file capability at exec.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev
+    environment:
+      TURN_HOST: "${TURN_HOST:?}"
+      PUBLIC_IP: "${PUBLIC_IP:?}"
+      BIND: "${BIND:?}"
+    volumes:
+      - ../turnserver.conf:/defaults.conf:ro
+      - ./turn.sh:/turn.sh:ro
+      - "${SERVICE_HOME:?}/keys/turn-secret:/run/turn-secret:ro"
+    entrypoint: ["/bin/sh", "/turn.sh"]

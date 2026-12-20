@@ -1,0 +1,10 @@
+{
+    "app": {
+        "bundleName": "org.foldreach.controller",
+        "vendor": "Foldreach",
+        "versionCode": 7,
+        "versionName": "0.5.2",
+        "icon": "$media:app_icon",
+        "label": "$string:app_name"
+    }
+}

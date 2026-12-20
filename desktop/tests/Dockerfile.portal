@@ -1,0 +1,22 @@
+ARG BASE=foldreach-linux-qa:audio
+FROM ${BASE}
+USER root
+RUN apt-get -o Acquire::By-Hash=false -o Acquire::Retries=2 update && \
+    apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
+        sway swaybg dbus-user-session pipewire pipewire-bin wireplumber xdg-desktop-portal \
+        xdg-desktop-portal-wlr libpipewire-0.3-0t64 && rm -rf /var/lib/apt/lists/*
+# Ubuntu 24.04 xdpw 0.7.1 incorrectly requires a hardware DMA buffer on
+# software-only compositors (upstream issue 289). Test the shared-memory
+# path with pixman. This changes only format negotiation inside the test image.
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get -o Acquire::By-Hash=false -o Acquire::Retries=2 update && \
+    apt-get -o Acquire::Retries=2 install -y --no-install-recommends gcc libc6-dev meson pkg-config libdrm-dev \
+        libinih-dev libgbm-dev libpipewire-0.3-dev libwayland-dev wayland-protocols libsystemd-dev && \
+    cd /tmp && apt-get source --download-only xdg-desktop-portal-wlr && \
+    echo "4bddc236aa9d1a2b33e7f0bef09a8712ded51e8bc335a2b6c8cd1d088863e676  xdg-desktop-portal-wlr_0.7.1.orig.tar.gz" | sha256sum -c - && \
+    mkdir portal && tar xf xdg-desktop-portal-wlr_0.7.1.orig.tar.gz -C portal --strip-components=1 && cd portal && \
+    sed -i 's/cast->ctx->state->screencast_version >= 3/cast->ctx->gbm != NULL/' src/screencast/screencast.c && \
+    meson setup out -Dsystemd=disabled -Dman-pages=disabled && ninja -C out && \
+    install -m755 out/xdg-desktop-portal-wlr /usr/libexec/xdg-desktop-portal-wlr && \
+    rm -rf /var/lib/apt/lists/*
+USER ubuntu

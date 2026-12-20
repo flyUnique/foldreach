@@ -1,0 +1,44 @@
+# Linux server with a public IPv4 address on its own network interface.
+services:
+  coordinator:
+    image: python:3.12.13-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    command: ["python", "-B", "/server.py"]
+    environment:
+      CERT_FILE: /tls/fullchain.pem
+      KEY_FILE: /tls/privkey.pem
+      HOST_TOKEN: ${HOST_TOKEN:?Set HOST_TOKEN}
+      TURN_HOST: ${TURN_HOST:?Set TURN_HOST}
+      TURN_HOSTS: ${TURN_HOSTS:-}
+      MAX_CONNECTIONS: ${MAX_CONNECTIONS:-256}
+      MAX_WAITING: ${MAX_WAITING:-${MAX_CONNECTIONS:-256}}
+      REQUESTS_PER_MINUTE: ${REQUESTS_PER_MINUTE:-600}
+      TURN_SECRET: ${TURN_SECRET:?Set TURN_SECRET}
+      RELAY_ONLY: ${RELAY_ONLY:-0}
+    volumes:
+      - ./server.py:/server.py:ro
+      - ./tls:/tls:ro
+  turn:
+    image: coturn/coturn@sha256:a00afb5b4890de4df22bbe70379c6b316685dffee297d53cac1271dcb91fab93
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      TURN_HOST: ${TURN_HOST:?Set TURN_HOST}
+      TURN_SECRET: ${TURN_SECRET:?Set TURN_SECRET}
+      PUBLIC_IP: ${PUBLIC_IP:?Set PUBLIC_IP}
+    volumes:
+      - ./turnserver.conf:/defaults.conf:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cat /defaults.conf > /tmp/turn.conf
+        printf 'realm=%s\nstatic-auth-secret=%s\nlistening-ip=%s\nrelay-ip=%s\n' \
+          "$$TURN_HOST" "$$TURN_SECRET" "$$PUBLIC_IP" "$$PUBLIC_IP" >> /tmp/turn.conf
+        exec turnserver -c /tmp/turn.conf

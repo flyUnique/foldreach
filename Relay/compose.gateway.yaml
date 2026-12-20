@@ -1,0 +1,25 @@
+# Optional web client behind a host HTTPS reverse proxy. Only expose the proxy.
+services:
+  gateway:
+    image: "${FOLDREACH_PYTHON_IMAGE:-python:3.12.13-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36}"
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["/foldreach-gateway"]
+    command:
+      - -listen
+      - 127.0.0.1:8787
+      - -origin
+      - "${GATEWAY_ORIGIN:?Set the public HTTPS origin for the controller}"
+      - -mesh
+      - "${GATEWAY_MESH:-${TURN_HOST:?Set the coordinator domain}}"
+    volumes:
+      - type: bind
+        source: ../dist/gateway/foldreach-gateway-linux-${GATEWAY_ARCH:-amd64}
+        target: /foldreach-gateway
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,13 @@
+# Optional. Layer over compose.gateway.yaml to trust only the provided coordinator roots.
+services:
+  gateway:
+    environment:
+      SSL_CERT_FILE: /run/foldreach-trust/coordinator.pem
+      SSL_CERT_DIR: /run/foldreach-trust
+    volumes:
+      - type: bind
+        source: "${GATEWAY_CA_FILE:?Set an absolute path to a public CA bundle, never a private key}"
+        target: /run/foldreach-trust/coordinator.pem
+        read_only: true
+        bind:
+          create_host_path: false

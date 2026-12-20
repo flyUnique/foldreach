@@ -1,0 +1,19 @@
+{
+    "ROLE": "center",
+    "BIND": "192.0.2.20",
+    "SIGNAL_DOMAIN": "desk.example.org",
+    "TURN_HOSTS": "east.example.org,west.example.org",
+    "TURN_PROBE_INTERVAL": 30,
+    "RELAY_ONLY": 0,
+    "ADMIN_PORT": 8788,
+    "ADMIN_ORIGIN": "",
+    "REPLICAS": 2,
+    "DEFAULT_CAP": "control",
+    "MAX_CONNECTIONS": 256,
+    "MAX_WAITING": 192,
+    "REQUESTS_PER_MINUTE": 600,
+    "MAX_GRANTS": 2000,
+    "AUDIT_DAYS": 30,
+    "AUDIT_LIMIT": 5000,
+    "NETWORK": "host"
+}

@@ -1,0 +1,34 @@
+<view class="screen">
+    <view class="banner">
+        <view class="brand">
+            <image class="icon" src="/icon.png" mode="aspectFit" aria-hidden="true" />
+            <text>Foldreach</text>
+        </view>
+        <view class="heading">连接你的电脑</view>
+        <view class="intro">用微信打开远程桌面控制台</view>
+        <view class="orbit outer" aria-hidden="true"></view>
+        <view class="orbit inner" aria-hidden="true"></view>
+        <view class="dot" aria-hidden="true"></view>
+    </view>
+    <view class="panel">
+        <view class="row">
+            <view class="title">控制台地址</view>
+            <button class="link" disabled="{{opening}}" bindtap="scan">扫网关码</button>
+        </view>
+        <input class="field" type="text" maxlength="264" disabled="{{opening}}" value="{{input}}"
+               placeholder="desk.example.org" confirm-type="go" aria-label="控制台地址"
+               bindinput="edit" bindconfirm="open" />
+        <view wx:if="{{error}}" class="error" role="alert">{{error}}</view>
+        <view wx:elif="{{saved && saved === input}}" class="saved">已信任该网关</view>
+        <view wx:else class="note">只使用自己部署或信任的 HTTPS 网关。</view>
+        <button class="primary" loading="{{opening}}" disabled="{{!input || opening}}" bindtap="open">打开控制台</button>
+        <button wx:if="{{saved}}" class="link forget" disabled="{{opening}}" bindtap="forget">忘记网关地址</button>
+    </view>
+    <view class="panel">
+        <view class="title">首次连接</view>
+        <view class="step"><text class="number">1</text><text>在电脑上打开 Foldreach，开启邀请。</text></view>
+        <view class="step"><text class="number">2</text><text>进入控制台，粘贴设备配对码或从图片识别。</text></view>
+        <view class="step"><text class="number">3</text><text>核对两端校验码。电脑批准无人值守后，下次在已配对设备里直接连接。</text></view>
+    </view>
+    <view class="caption">切至后台会断开远程桌面。忘记网关不会撤销设备授权，请在共享端管理权限。</view>
+</view>

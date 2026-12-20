@@ -1,0 +1,7 @@
+{
+    "ROLE": "turn",
+    "TURN_HOST": "east.example.org",
+    "BIND": "192.0.2.21",
+    "PUBLIC_IP": "192.0.2.21",
+    "NETWORK": "host"
+}

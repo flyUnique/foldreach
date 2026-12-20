@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+def web = file('../../web')
+def bundle = tasks.register('buildController', Exec) {
+    workingDir web
+    commandLine 'pnpm', 'build'
+    inputs.files(fileTree(new File(web, 'src')), new File(web,'pnpm-lock.yaml'), new File(web,'build.mjs'),
+        new File(web,'index.html'), file('../../Apps/Assets.xcassets/AppIcon.appiconset/mac-256.png'))
+    outputs.dir(new File(web,'build'))
+}
+def resources = tasks.register('stageController', Sync) {
+    dependsOn bundle
+    from(new File(web,'build')) { include 'app.js', 'app.css', 'icon.png', 'index.html', 'NOTICE.txt' }
+    into layout.buildDirectory.dir('generated/controller')
+}
+
+android {
+    namespace 'org.foldreach.controller'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.foldreach.controller'
+        minSdk 29
+        targetSdk 35
+        versionCode 7
+        versionName '0.5.2'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/controller'))
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        preview {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+            versionNameSuffix '-preview'
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn resources }
+dependencies { testImplementation 'junit:junit:4.13.2' }

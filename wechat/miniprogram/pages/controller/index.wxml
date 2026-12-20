@@ -1,0 +1,9 @@
+<web-view wx:if="{{url}}" src="{{url}}" binderror="failed"></web-view>
+<view wx:else class="screen">
+    <view class="panel">
+        <view class="title">{{error ? '暂时无法打开控制台' : '已断开连接'}}</view>
+        <view class="note">{{error || '切至后台时已关闭控制台。重新打开后，可从已配对设备连接。'}}</view>
+        <button wx:if="{{canRetry}}" class="primary" disabled="{{hidden}}" bindtap="reopen">重新打开</button>
+        <button class="link" bindtap="back">返回工作台</button>
+    </view>
+</view>

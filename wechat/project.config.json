@@ -1,0 +1,15 @@
+{
+    "description": "Foldreach 远程桌面控制端",
+    "projectname": "foldreach-wechat",
+    "compileType": "miniprogram",
+    "miniprogramRoot": "miniprogram/",
+    "appid": "touristappid",
+    "setting": {
+        "urlCheck": true,
+        "es6": true,
+        "enhance": true,
+        "minified": true,
+        "minifyWXML": true,
+        "minifyWXSS": true
+    }
+}
