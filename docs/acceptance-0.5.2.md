@@ -314,8 +314,16 @@ D 的最慢一页耗时更短，但静止时会反复调整分辨率。恢复清
 - **签名材料** 使用华为开发者中心的 `Foldreach Release 2` 发布证书和 Release Profile，包名 `org.foldreach.controller`，APP ID `6917625044465407643`。叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
 - **本地验签** 运行 `release/mobile.py harmonyos`，通过 Profile 签名、`release`/`app_gallery` 类型、有效期、证书链、密钥公钥匹配和 HAP/APP `verify-app` 检查。HAP SHA-256 为 `830dda77caff160a08037796e96600a346595656100a58a4dfcf9d24b5279fa3`，APP ZIP SHA-256 为 `8952589b3506e2f80f99458268ae1d17147ffdec1e240a89b7788991a64598c0`。
 - **华为云调试** 在 Mate X8 真机（HarmonyOS 7.0.0.130）上传并安装官方签名 HAP，云端显示“安装成功”，随后启动进入 Foldreach 工作台，配对入口正常显示。完成截图和界面检查后释放设备。
-- **覆盖边界** HarmonyOS 在当前架构中是控制端。本次验证覆盖官方签名、安装、启动和界面加载，不包含连接 Mac、Windows 或 Linux 桌面共享端的真实远程桌面控制。
+- **覆盖边界** 这条记录对应共享端实现前的 Mate X8 复测，当时 HarmonyOS 仅作为控制端。本次验证覆盖官方签名、安装、启动和界面加载，不包含连接 Mac、Windows 或 Linux 桌面共享端的真实远程桌面控制。共享端实现及最新云调试结果见下节。
 - **Release 资产** 官方 HAP、APP、证书、Profile 和 `SHA256SUMS` 已上传 `v0.5.2` Release。私钥、p12、密码和 CSR 保存在仓库外，未进入 Git 或 Release。
+
+### 2026-12-21 HarmonyOS 共享端实现与云调试复测
+
+- **共享端实现** `Bridge.ets` 现在提供 `prepare`、`capture`、`activate`、`input` 和 `stop` 生命周期。每个会话固定默认显示器，屏幕采集请求只在活动共享会话申请后放行。鼠标移动、左右键、滚轮、按键按下和释放均校验坐标、范围和会话状态，结束或异常时释放保留的键和按钮。文本输入会把可表示的 ASCII 和控制字符转换为按键序列，无法用系统键码表示的 Unicode 字符会跳过。
+- **系统权限** 键鼠注入调用 HarmonyOS `inputEventClient`，接口要求 API 26 的 `ohos.permission.CONTROL_DEVICE`。该权限属于系统级能力，普通应用等级无法在 `module.json5` 中声明。云端安装曾以“应用等级为 normal，只能使用 normal 等级的权限”拒绝带该声明的包，随后移除声明并重新构建。当前官方普通包正确报告 `canControl=false`，不会伪装成可控制设备。DevEco 构建仍会对这些系统 API 输出兼容性和权限提示，编译本身成功。
+- **本地构建和验签** `DEVECO_STUDIO_HOME=/Applications/DevEco-Studio.app/Contents ./scripts/build-harmonyos.sh --release` 通过。`release/mobile.py harmonyos` 通过 Profile、证书、包名、有效期、密钥匹配和 HAP/APP 验签。最新本地产物 HAP SHA-256 为 `51c90f03aabcaf29843d34df8f38c660d0654400817a496ff82d755d5d327625`，APP SHA-256 为 `5d9c84494184900c5d6e39522e51f7592f5b5a53facb8d7334aeedb0a4851762`。产物保留在仓库外的 `.build` 目录，未替换已发布 v0.5.2 资产。
+- **华为云两台电脑** MateBook Fold S（HarmonyOS 7.0.0.109）和 MateBook Fold UD（HarmonyOS 7.0.0.111）均安装当前普通签名 HAP 并启动进入工作台。两台设备均显示本机编号和「共享这台电脑」入口，折叠端工作台可以打开共享配置。云端设备没有可用私有局域网地址，跨网入口需要协调服务域名和访问密钥。
+- **链路覆盖** 由于云调试设备没有可达地址，且当前环境没有已配置的协调服务与 TURN 端点，本轮未宣称真实配对、画面传输、键鼠控制、弱网或强制中继通过。已实际确认安装、启动、共享入口、局域网地址缺失提示和系统权限降级路径。华为云调试会话已停止或按当前账号限制回收，未留下长期运行设备。
 
 ### 系统远程协议适配
 

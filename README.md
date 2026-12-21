@@ -24,7 +24,7 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 | Ubuntu / Linux | 支持 | 已解锁的 X11 桌面，Wayland 可手动共享画面 | x64、ARM64，推荐 Ubuntu 24.04 的 deb 包。Wayland 共享须逐次选屏，限查看 |
 | iPhone / iPad | 支持 | — | iOS 17 起，Xcode 签名安装 |
 | Android | 支持 | — | Android 10 起，使用新版系统 WebView |
-| HarmonyOS | 支持 | — | HarmonyOS 5 起，v0.5.2 官方发布包已完成华为签名与本地验签，华为云调试通过 |
+| HarmonyOS | 支持 | 支持共享画面；系统级键鼠注入受 `CONTROL_DEVICE` 权限限制 | HarmonyOS 5 起，v0.5.2 官方发布包已完成华为签名与本地验签，华为云调试覆盖共享端界面 |
 | 浏览器 | 支持 | — | 新版浏览器，可信的同源 Foldreach 网关 |
 | 微信小程序 | 支持 | — | 小程序入口和网页控制台，需配置正式 AppID、HTTPS 业务域名和网关 |
 
@@ -45,7 +45,7 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 
 v0.5.2 的 HarmonyOS HAP 与 APP 使用华为开发者中心的 `Foldreach Release 2` 发布证书和 Release Profile 签署，包名为 `org.foldreach.controller`，APP ID 为 `6917625044465407643`。本机使用 DevEco `hap-sign-tool` 完成 Profile、证书、包名、有效期、密钥匹配和 HAP/APP 验签，叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
 
-华为云调试在 Mate X8 真机（HarmonyOS 7.0.0.130）上安装成功并启动进入 Foldreach 工作台，配对入口正常显示，测试会话随后释放。HarmonyOS 当前是控制端，本次云调试覆盖安装、启动和界面加载，不代表已经连接到桌面共享主机。
+华为云调试在 Mate X8 真机（HarmonyOS 7.0.0.130）上安装成功并启动进入 Foldreach 工作台，配对入口正常显示，测试会话随后释放。共享端实现已加入 HarmonyOS 包，工作台会显示「共享这台电脑」并按会话申请屏幕采集。系统级键鼠注入使用 `inputEventClient`，需要系统签发的 `ohos.permission.CONTROL_DEVICE`，普通应用等级无法声明该权限，因此官方普通应用包会明确降级为仅共享画面。华为云两台 MateBook 调试机均能安装、启动并打开共享端入口，但云调试设备没有可用局域网地址，当前账号也未配置协调服务域名和访问密钥，无法完成真实配对、画面传输、弱网和强制中继链路。详见 [0.5.2 验收记录](docs/acceptance-0.5.2.md)。
 
 - [官方签名 HAP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.hap)，SHA-256 `830dda77caff160a08037796e96600a346595656100a58a4dfcf9d24b5279fa3`
 - [官方签名 APP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.app.zip)，SHA-256 `8952589b3506e2f80f99458268ae1d17147ffdec1e240a89b7788991a64598c0`

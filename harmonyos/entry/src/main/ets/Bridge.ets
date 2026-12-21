@@ -1,6 +1,9 @@
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { SaveJob } from './storage/SaveJob';
-import { common } from '@kit.AbilityKit';
+import { abilityAccessCtrl, bundleManager, common } from '@kit.AbilityKit';
+import { connection } from '@kit.NetworkKit';
+import { Axis, Button, inputEventClient, KeyCode } from '@kit.InputKit';
+import { display } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
@@ -28,6 +31,12 @@ interface Request {
     name: string;
     offset: number;
     size: number;
+    session: string;
+    control: boolean;
+    index: number;
+    displays: boolean;
+    audio: boolean;
+    input: InputPayload;
 }
 
 interface Info {
@@ -39,7 +48,47 @@ interface Info {
     addresses: string[];
 }
 
-type Value = Info | string | boolean | null;
+interface HostMedia {
+    width: number;
+    height: number;
+    count: number;
+    loopback: boolean;
+    scaleFactor: number;
+}
+
+interface PointerInput {
+    _0: string;
+    _1: number;
+    _2: number;
+}
+
+interface ScrollInput {
+    _0: number;
+}
+
+interface KeyInput {
+    _0: number;
+    _1: boolean;
+    _2: number;
+}
+
+interface TextInput {
+    _0: string;
+}
+
+interface InputPayload {
+    pointer?: PointerInput;
+    scroll?: ScrollInput;
+    key?: KeyInput;
+    text?: TextInput;
+}
+
+interface TextKey {
+    key: KeyCode;
+    shift: boolean;
+}
+
+type Value = Info | HostMedia | string | boolean | null;
 
 interface Reply {
     topic?: string;
@@ -51,6 +100,127 @@ interface Reply {
 
 function canScan(): boolean {
     return deviceInfo.deviceType !== '2in1' && canIUse('SystemCapability.Multimedia.Scan.ScanBarcode');
+}
+
+interface HostSession {
+    id: string;
+    displayID: number;
+    width: number;
+    height: number;
+    active: boolean;
+    control: boolean;
+    mouse?: inputEventClient.MouseController;
+    keyboard?: inputEventClient.KeyboardController;
+    buttons: Set<Button>;
+    keys: Set<KeyCode>;
+}
+
+const CONTROL_PERMISSION = 'ohos.permission.CONTROL_DEVICE';
+
+function sessionID(value: string): boolean {
+    return /^[0-9a-f]{32}$/.test(value);
+}
+
+function keyCode(value: number): KeyCode | undefined {
+    const map: Record<number, KeyCode> = {
+        0: KeyCode.KEYCODE_A, 1: KeyCode.KEYCODE_S, 2: KeyCode.KEYCODE_D, 3: KeyCode.KEYCODE_F,
+        4: KeyCode.KEYCODE_H, 5: KeyCode.KEYCODE_G, 6: KeyCode.KEYCODE_Z, 7: KeyCode.KEYCODE_X,
+        8: KeyCode.KEYCODE_C, 9: KeyCode.KEYCODE_V, 11: KeyCode.KEYCODE_B, 12: KeyCode.KEYCODE_Q,
+        13: KeyCode.KEYCODE_W, 14: KeyCode.KEYCODE_E, 15: KeyCode.KEYCODE_R, 16: KeyCode.KEYCODE_Y,
+        17: KeyCode.KEYCODE_T, 18: KeyCode.KEYCODE_1, 19: KeyCode.KEYCODE_2, 20: KeyCode.KEYCODE_3,
+        21: KeyCode.KEYCODE_4, 22: KeyCode.KEYCODE_6, 23: KeyCode.KEYCODE_5, 24: KeyCode.KEYCODE_EQUALS,
+        25: KeyCode.KEYCODE_9, 26: KeyCode.KEYCODE_7, 27: KeyCode.KEYCODE_MINUS, 28: KeyCode.KEYCODE_8,
+        29: KeyCode.KEYCODE_0, 30: KeyCode.KEYCODE_RIGHT_BRACKET, 31: KeyCode.KEYCODE_O,
+        32: KeyCode.KEYCODE_U, 33: KeyCode.KEYCODE_LEFT_BRACKET, 34: KeyCode.KEYCODE_I, 35: KeyCode.KEYCODE_P,
+        36: KeyCode.KEYCODE_ENTER, 37: KeyCode.KEYCODE_L, 38: KeyCode.KEYCODE_J, 39: KeyCode.KEYCODE_APOSTROPHE,
+        40: KeyCode.KEYCODE_K, 41: KeyCode.KEYCODE_SEMICOLON, 42: KeyCode.KEYCODE_BACKSLASH,
+        43: KeyCode.KEYCODE_COMMA, 44: KeyCode.KEYCODE_SLASH, 45: KeyCode.KEYCODE_N, 46: KeyCode.KEYCODE_M,
+        47: KeyCode.KEYCODE_PERIOD, 48: KeyCode.KEYCODE_TAB, 49: KeyCode.KEYCODE_SPACE,
+        50: KeyCode.KEYCODE_GRAVE, 51: KeyCode.KEYCODE_DEL, 53: KeyCode.KEYCODE_ESCAPE,
+        54: KeyCode.KEYCODE_META_RIGHT, 55: KeyCode.KEYCODE_META_LEFT, 56: KeyCode.KEYCODE_SHIFT_LEFT,
+        57: KeyCode.KEYCODE_CAPS_LOCK, 58: KeyCode.KEYCODE_ALT_LEFT, 59: KeyCode.KEYCODE_CTRL_LEFT,
+        60: KeyCode.KEYCODE_SHIFT_RIGHT, 61: KeyCode.KEYCODE_ALT_RIGHT, 62: KeyCode.KEYCODE_CTRL_RIGHT,
+        65: KeyCode.KEYCODE_NUMPAD_DOT, 67: KeyCode.KEYCODE_NUMPAD_MULTIPLY, 69: KeyCode.KEYCODE_NUMPAD_ADD,
+        71: KeyCode.KEYCODE_NUM_LOCK, 75: KeyCode.KEYCODE_NUMPAD_DIVIDE, 76: KeyCode.KEYCODE_NUMPAD_ENTER,
+        78: KeyCode.KEYCODE_NUMPAD_SUBTRACT, 81: KeyCode.KEYCODE_NUMPAD_EQUALS, 82: KeyCode.KEYCODE_NUMPAD_0,
+        83: KeyCode.KEYCODE_NUMPAD_1, 84: KeyCode.KEYCODE_NUMPAD_2, 85: KeyCode.KEYCODE_NUMPAD_3,
+        86: KeyCode.KEYCODE_NUMPAD_4, 87: KeyCode.KEYCODE_NUMPAD_5, 88: KeyCode.KEYCODE_NUMPAD_6,
+        89: KeyCode.KEYCODE_NUMPAD_7, 91: KeyCode.KEYCODE_NUMPAD_8, 92: KeyCode.KEYCODE_NUMPAD_9,
+        96: KeyCode.KEYCODE_F5, 97: KeyCode.KEYCODE_F6, 98: KeyCode.KEYCODE_F7, 99: KeyCode.KEYCODE_F3,
+        100: KeyCode.KEYCODE_F8, 101: KeyCode.KEYCODE_F9, 103: KeyCode.KEYCODE_F11,
+        109: KeyCode.KEYCODE_F10, 111: KeyCode.KEYCODE_F12, 114: KeyCode.KEYCODE_INSERT,
+        115: KeyCode.KEYCODE_HOME, 116: KeyCode.KEYCODE_PAGE_UP, 117: KeyCode.KEYCODE_FORWARD_DEL,
+        118: KeyCode.KEYCODE_F4, 119: KeyCode.KEYCODE_MOVE_END, 120: KeyCode.KEYCODE_F2,
+        121: KeyCode.KEYCODE_PAGE_DOWN, 122: KeyCode.KEYCODE_F1, 123: KeyCode.KEYCODE_DPAD_LEFT,
+        124: KeyCode.KEYCODE_DPAD_RIGHT, 125: KeyCode.KEYCODE_DPAD_DOWN, 126: KeyCode.KEYCODE_DPAD_UP
+    };
+    return map[value];
+}
+
+function textKeyValue(key: KeyCode, shift: boolean): TextKey {
+    return {key: key, shift: shift};
+}
+
+const LETTER_KEYS: KeyCode[] = [
+    KeyCode.KEYCODE_A, KeyCode.KEYCODE_B, KeyCode.KEYCODE_C, KeyCode.KEYCODE_D, KeyCode.KEYCODE_E,
+    KeyCode.KEYCODE_F, KeyCode.KEYCODE_G, KeyCode.KEYCODE_H, KeyCode.KEYCODE_I, KeyCode.KEYCODE_J,
+    KeyCode.KEYCODE_K, KeyCode.KEYCODE_L, KeyCode.KEYCODE_M, KeyCode.KEYCODE_N, KeyCode.KEYCODE_O,
+    KeyCode.KEYCODE_P, KeyCode.KEYCODE_Q, KeyCode.KEYCODE_R, KeyCode.KEYCODE_S, KeyCode.KEYCODE_T,
+    KeyCode.KEYCODE_U, KeyCode.KEYCODE_V, KeyCode.KEYCODE_W, KeyCode.KEYCODE_X, KeyCode.KEYCODE_Y,
+    KeyCode.KEYCODE_Z
+];
+
+const DIGIT_KEYS: KeyCode[] = [
+    KeyCode.KEYCODE_0, KeyCode.KEYCODE_1, KeyCode.KEYCODE_2, KeyCode.KEYCODE_3, KeyCode.KEYCODE_4,
+    KeyCode.KEYCODE_5, KeyCode.KEYCODE_6, KeyCode.KEYCODE_7, KeyCode.KEYCODE_8, KeyCode.KEYCODE_9
+];
+
+function textKey(value: string): TextKey | undefined {
+    if (/^[a-zA-Z]$/.test(value)) {
+        const index = value.toLowerCase().charCodeAt(0) - 'a'.charCodeAt(0);
+        return textKeyValue(LETTER_KEYS[index], value !== value.toLowerCase());
+    }
+    if (/^[0-9]$/.test(value)) return textKeyValue(DIGIT_KEYS[value.charCodeAt(0) - '0'.charCodeAt(0)], false);
+    switch (value) {
+        case '!': return textKeyValue(KeyCode.KEYCODE_1, true);
+        case '@': return textKeyValue(KeyCode.KEYCODE_2, true);
+        case '#': return textKeyValue(KeyCode.KEYCODE_3, true);
+        case '$': return textKeyValue(KeyCode.KEYCODE_4, true);
+        case '%': return textKeyValue(KeyCode.KEYCODE_5, true);
+        case '^': return textKeyValue(KeyCode.KEYCODE_6, true);
+        case '&': return textKeyValue(KeyCode.KEYCODE_7, true);
+        case '*': return textKeyValue(KeyCode.KEYCODE_8, true);
+        case '(': return textKeyValue(KeyCode.KEYCODE_9, true);
+        case ')': return textKeyValue(KeyCode.KEYCODE_0, true);
+        case '_': return textKeyValue(KeyCode.KEYCODE_MINUS, true);
+        case '+': return textKeyValue(KeyCode.KEYCODE_EQUALS, true);
+        case '{': return textKeyValue(KeyCode.KEYCODE_LEFT_BRACKET, true);
+        case '}': return textKeyValue(KeyCode.KEYCODE_RIGHT_BRACKET, true);
+        case ':': return textKeyValue(KeyCode.KEYCODE_SEMICOLON, true);
+        case '"': return textKeyValue(KeyCode.KEYCODE_APOSTROPHE, true);
+        case '<': return textKeyValue(KeyCode.KEYCODE_COMMA, true);
+        case '>': return textKeyValue(KeyCode.KEYCODE_PERIOD, true);
+        case '?': return textKeyValue(KeyCode.KEYCODE_SLASH, true);
+        case '|': return textKeyValue(KeyCode.KEYCODE_BACKSLASH, true);
+        case '~': return textKeyValue(KeyCode.KEYCODE_GRAVE, true);
+        case '-': return textKeyValue(KeyCode.KEYCODE_MINUS, false);
+        case '=': return textKeyValue(KeyCode.KEYCODE_EQUALS, false);
+        case '[': return textKeyValue(KeyCode.KEYCODE_LEFT_BRACKET, false);
+        case ']': return textKeyValue(KeyCode.KEYCODE_RIGHT_BRACKET, false);
+        case ';': return textKeyValue(KeyCode.KEYCODE_SEMICOLON, false);
+        case "'": return textKeyValue(KeyCode.KEYCODE_APOSTROPHE, false);
+        case ',': return textKeyValue(KeyCode.KEYCODE_COMMA, false);
+        case '.': return textKeyValue(KeyCode.KEYCODE_PERIOD, false);
+        case '/': return textKeyValue(KeyCode.KEYCODE_SLASH, false);
+        case '\\': return textKeyValue(KeyCode.KEYCODE_BACKSLASH, false);
+        case '`': return textKeyValue(KeyCode.KEYCODE_GRAVE, false);
+        case ' ': return textKeyValue(KeyCode.KEYCODE_SPACE, false);
+        case '\n':
+        case '\r': return textKeyValue(KeyCode.KEYCODE_ENTER, false);
+        case '\t': return textKeyValue(KeyCode.KEYCODE_TAB, false);
+        case '\b': return textKeyValue(KeyCode.KEYCODE_DEL, false);
+        default: return undefined;
+    }
 }
 
 /** Only postMessage is exposed to the bundled client. Replies contain base64-encoded JSON, never code. */
@@ -67,6 +237,8 @@ export class Bridge {
     private document?: SaveJob;
     private choosing: boolean = false;
     private expiry: number = -1;
+    private hostSessions: Map<string, HostSession> = new Map();
+    private captureSession?: string;
 
     constructor(context: common.UIAbilityContext, controller: webview.WebviewController) {
         this.context = context;
@@ -117,6 +289,166 @@ export class Bridge {
         });
         this.connections.set(id, link);
         await link.open(route.kind, route.address.toLowerCase());
+    }
+
+    private async canInject(): Promise<boolean> {
+        try {
+            if (deviceInfo.sdkApiVersion < 26) return false;
+            const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+            const token = info.appInfo.accessTokenId;
+            return abilityAccessCtrl.createAtManager().checkAccessTokenSync(token, CONTROL_PERMISSION) ===
+                abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+        }
+        catch (_) { return false; }
+    }
+
+    private async localAddresses(): Promise<string[]> {
+        try {
+            const net = connection.getDefaultNetSync();
+            const properties = connection.getConnectionPropertiesSync(net);
+            return properties.linkAddresses.map(item => item.address.address)
+                .filter(address => /^10(?:\\.\\d{1,3}){3}$/.test(address) ||
+                    /^192\\.168(?:\\.\\d{1,3}){2}$/.test(address) ||
+                    /^172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}$/.test(address) ||
+                    /^100\\.(?:6[4-9]|[78]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2}$/.test(address));
+        } catch (_) { return []; }
+    }
+
+    private async prepareHost(request: Request): Promise<Value> {
+        if (!sessionID(request.session)) throw new Error('invalid');
+        const existing = this.hostSessions.get(request.session);
+        if (existing) throw new Error('busy');
+        if (request.index !== 0 || request.displays) throw new Error('permission');
+        const control = !!request.control;
+        if (control && !await this.canInject()) throw new Error('permission');
+        const screen = display.getDefaultDisplaySync();
+        if (!screen.alive || screen.width <= 0 || screen.height <= 0) throw new Error('media');
+        const session: HostSession = {
+            id: request.session, displayID: screen.id, width: screen.width, height: screen.height,
+            active: false, control: control, buttons: new Set<Button>(), keys: new Set<KeyCode>()
+        };
+        this.hostSessions.set(request.session, session);
+        const media: HostMedia = {
+            width: screen.width, height: screen.height, count: 1, loopback: false, scaleFactor: 1
+        };
+        return media;
+    }
+
+    private async captureHost(request: Request): Promise<null> {
+        const session = this.hostSessions.get(request.session);
+        if (!session) throw new Error('invalid');
+        this.captureSession = session.id;
+        return null;
+    }
+
+    private async activateHost(request: Request): Promise<null> {
+        const session = this.hostSessions.get(request.session);
+        if (!session) throw new Error('invalid');
+        if (session.control) {
+            if (deviceInfo.sdkApiVersion < 26) throw new Error('permission');
+            if (!await this.canInject()) throw new Error('permission');
+            try {
+                session.mouse = await inputEventClient.createMouseController();
+                session.keyboard = await inputEventClient.createKeyboardController();
+            } catch (_) {
+                session.mouse = undefined;
+                session.keyboard = undefined;
+                throw new Error('input');
+            }
+        }
+        session.active = true;
+        return null;
+    }
+
+    private async closeHost(request: Request): Promise<null> {
+        const session = this.hostSessions.get(request.session);
+        if (!session) return null;
+        if (session.mouse) {
+            for (const button of session.buttons) await session.mouse.releaseButton(button).catch(() => {});
+        }
+        if (session.keyboard) {
+            for (const key of session.keys) await session.keyboard.releaseKey(key).catch(() => {});
+        }
+        session.buttons.clear();
+        session.keys.clear();
+        this.hostSessions.delete(request.session);
+        if (this.captureSession === request.session) this.captureSession = undefined;
+        return null;
+    }
+
+    private async inputHost(request: Request): Promise<null> {
+        const session = this.hostSessions.get(request.session);
+        if (!session || !session.active || !session.control || !session.mouse || !session.keyboard) {
+            throw new Error('permission');
+        }
+        const input = request.input;
+        if (!input || typeof input !== 'object') throw new Error('invalid');
+        if (input.pointer) {
+            const pointer = input.pointer;
+            const kind = pointer._0;
+            const x = pointer._1, y = pointer._2;
+            if (!['move','drag','leftDown','leftUp','rightDown','rightUp'].includes(kind) ||
+                !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) throw new Error('invalid');
+            await session.mouse.moveTo(session.displayID, Math.round(x * (session.width - 1)),
+                Math.round(y * (session.height - 1)));
+            const button = kind.startsWith('right') ? Button.RIGHT : Button.LEFT;
+            if (kind === 'leftDown' || kind === 'rightDown') {
+                await session.mouse.pressButton(button);
+                session.buttons.add(button);
+            } else if (kind === 'leftUp' || kind === 'rightUp') {
+                await session.mouse.releaseButton(button);
+                session.buttons.delete(button);
+            }
+            return null;
+        }
+        if (input.scroll) {
+            const amount = Number(input.scroll._0);
+            if (!Number.isInteger(amount) || Math.abs(amount) > 1000) throw new Error('invalid');
+            await session.mouse.beginAxis(Axis.SCROLL_VERTICAL, amount);
+            await session.mouse.updateAxis(Axis.SCROLL_VERTICAL, amount);
+            await session.mouse.endAxis(Axis.SCROLL_VERTICAL);
+            return null;
+        }
+        if (input.key) {
+            const value = Number(input.key._0);
+            const down = input.key._1 === true;
+            const key = keyCode(value);
+            if (key === undefined) throw new Error('invalid');
+            if (down) {
+                await session.keyboard.pressKey(key);
+                session.keys.add(key);
+            } else {
+                await session.keyboard.releaseKey(key);
+                session.keys.delete(key);
+            }
+            return null;
+        }
+        if (input.text) {
+            const text = input.text._0;
+            if (typeof text !== 'string' || text.length > 512) throw new Error('invalid');
+            const shift = KeyCode.KEYCODE_SHIFT_LEFT;
+            for (const value of Array.from(text)) {
+                const item = textKey(value);
+                if (!item) continue;
+                const ownShift = item.shift && !session.keys.has(shift);
+                const ownKey = !session.keys.has(item.key);
+                if (ownShift) await session.keyboard.pressKey(shift);
+                if (ownKey) {
+                    await session.keyboard.pressKey(item.key);
+                    await session.keyboard.releaseKey(item.key);
+                }
+                if (ownShift) await session.keyboard.releaseKey(shift);
+            }
+            return null;
+        }
+        throw new Error('invalid');
+    }
+
+    /** Grants a WebView screen capture request only after a live host session asked for it. */
+    allowScreenCapture(): boolean {
+        if (!this.captureSession || !this.hostSessions.has(this.captureSession)) return false;
+        this.captureSession = undefined;
+        return true;
     }
 
     private clearDocument(): void {
@@ -182,8 +514,8 @@ export class Bridge {
 
     private async handle(request: Request): Promise<Value> {
         if (request.op === 'info') {
-            const info: Info = { platform: 'harmonyos', host: false, unlocked: true, canControl: false,
-                addresses: [], camera: canScan() };
+            const info: Info = { platform: 'harmonyos', host: true, unlocked: true, canControl: await this.canInject(),
+                addresses: await this.localAddresses(), camera: canScan() };
             return info;
         }
         if (request.op === 'readBook') return this.store.read();
@@ -194,6 +526,11 @@ export class Bridge {
         if (request.op === 'scan') return this.scan();
         if (request.op === 'saveStart' || request.op === 'saveChunk' || request.op === 'saveFinish' ||
             request.op === 'saveCancel') return this.save(request);
+        if (request.op === 'prepare') return this.prepareHost(request);
+        if (request.op === 'capture') return this.captureHost(request);
+        if (request.op === 'activate') return this.activateHost(request);
+        if (request.op === 'input') return this.inputHost(request);
+        if (request.op === 'stop') return this.closeHost(request);
         const id = request.socket;
         if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) throw new Error('invalid');
         if (request.op === 'close') {

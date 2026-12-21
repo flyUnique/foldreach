@@ -79,6 +79,10 @@ struct Index {
                 .javaScriptProxy({ object: this.bridge, name: 'FoldreachNative', methodList: ['postMessage'],
                     controller: this.controller })
                 .onShowFileSelector((event: OnShowFileSelectorEvent) => this.selectDocument(event))
+                .onScreenCaptureRequest((event: OnScreenCaptureRequestEvent) => {
+                    if (this.bridge.allowScreenCapture()) event.handler.grant({ captureMode: WebCaptureMode.HOME_SCREEN });
+                    else event.handler.deny();
+                })
                 .onInterceptRequest((event: OnInterceptRequestEvent) => asset(event.request))
                 .onOverrideUrlLoading((request: WebResourceRequest) => request.getRequestUrl() !== HOME)
         }.width('100%').height('100%')
