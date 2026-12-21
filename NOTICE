@@ -1,0 +1,19 @@
+Foldreach
+Copyright 2026 Foldreach contributors.
+
+The Foldreach-maintained source code, scripts, and documentation in this
+repository are licensed under the Apache License, Version 2.0. See LICENSE.
+
+This repository and its distributions include third-party components. Their
+copyright notices and license terms remain with their respective authors and
+are not replaced by the Foldreach license. Relevant notices are kept with the
+component or generated distribution:
+
+- WebRTC: Apps/WebRTC-LICENSE.txt
+- FreeRDP: Apps/FreeRDP-NOTICE.txt
+- RoyalVNCKit, CryptoSwift, and D3DES: Sources/ReachMobileLogin/Acknowledgments.txt
+- Web dependencies, noVNC, Electron, Chromium, Go, and native dependencies:
+  the NOTICE.txt and NATIVE-NOTICE.txt files produced with each distribution
+
+When redistributing a binary or source package, retain LICENSE, this NOTICE,
+and the applicable third-party notices.

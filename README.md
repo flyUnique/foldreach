@@ -197,6 +197,12 @@ scripts/verify-macos.sh
 
 这是可运行的开发版本，没有预设公共服务器。设备身份、授权和登记凭据保存在本机用户目录中，同账户进程仍可能读取这些信息。自定义配对协议尚未接受独立安全审计，请在可信设备和受控环境中试用。
 
+## 开源许可
+
+Foldreach 维护的源代码、脚本和文档采用 [Apache License 2.0](LICENSE)。该许可允许个人和组织使用、修改、分发和集成 Foldreach，并包含明确的专利授权与免责声明。提交代码即表示提交者有权按该许可提供贡献。
+
+仓库中的第三方组件不随 Foldreach 许可证重新授权。分发时必须保留它们各自的版权和许可文本。项目级汇总见 [NOTICE](NOTICE)，组件明细见下列文件以及各平台包中的 `NOTICE.txt` 和 `NATIVE-NOTICE.txt`。
+
 ## 第三方组件
 
 [WebRTC 许可](Apps/WebRTC-LICENSE.txt)和 [RoyalVNCKit、CryptoSwift 许可说明](Sources/ReachMobileLogin/Acknowledgments.txt)随相应组件提供。
