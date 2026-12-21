@@ -79,11 +79,13 @@ public class HarmonySigner {
     private static X509Certificate certificate(Path file, String pin) throws Exception {
         try (var stream = Files.newInputStream(file)) {
             var factory = CertificateFactory.getInstance("X.509");
-            var leaf = (X509Certificate)factory.generateCertificate(stream);
-            leaf.checkValidity();
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
-            if (!HexFormat.of().formatHex(digest).equals(pin)) throw new IllegalArgumentException();
-            return leaf;
+            for (var value : factory.generateCertificates(stream)) {
+                var certificate = (X509Certificate)value;
+                certificate.checkValidity();
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded());
+                if (HexFormat.of().formatHex(digest).equals(pin)) return certificate;
+            }
+            throw new IllegalArgumentException();
         }
     }
 
