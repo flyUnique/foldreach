@@ -22,6 +22,8 @@ const work = path.resolve('.build/wechat',name);
 await mkdir(target,{recursive:true});
 await rm(work,{recursive:true, force:true});
 await mkdir(path.join(work,'miniprogram'),{recursive:true});
+await copyFile('LICENSE',path.join(work,'LICENSE'));
+await copyFile('NOTICE',path.join(work,'NOTICE'));
 await copyFile('Apps/Assets.xcassets/AppIcon.appiconset/mac-256.png','wechat/miniprogram/icon.png');
 const app = JSON.parse(await readFile('wechat/miniprogram/app.json','utf8'));
 const paths = ['app.js','app.json','app.wxss','theme.json','origin.js','sites.js','icon.png'];
@@ -45,6 +47,6 @@ if (appid) {
 }
 const archive = name+'.zip';
 execFileSync('python3',['-B','scripts/portable.py',work,path.join(target,archive),
-    'project.config.json',...paths.map(p=>'miniprogram/'+p)]);
+    'LICENSE','NOTICE','project.config.json',...paths.map(p=>'miniprogram/'+p)]);
 execFileSync('unzip',['-tq',path.join(target,archive)],{stdio:'inherit'});
 console.log(appid ? 'Pinned HTTPS sites and created their gateway QR codes.' : 'Developer import package with a placeholder AppID.');

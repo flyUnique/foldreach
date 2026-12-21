@@ -21,6 +21,8 @@ fi
 work="$(mktemp -d "$PWD/dist/package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 ditto --norsrc "$app" "$work/Foldreach.app"
+mkdir -p "$work/Foldreach.app/Contents/Resources"
+cp LICENSE NOTICE "$work/Foldreach.app/Contents/Resources/"
 if [[ -d "$work/Foldreach.app/Contents/Helpers/mfreerdp.app" ]]; then
     codesign --verify --deep --strict "$work/Foldreach.app/Contents/Helpers/mfreerdp.app"
 fi

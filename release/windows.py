@@ -67,7 +67,7 @@ def unpack(source, work, version, arch):
         offset = struct.unpack_from("<I", header, 60)[0]
         require(header[:2] == b"MZ" and header[offset:offset+4] == b"PE\0\0" and
                 struct.unpack_from("<H", header, offset+4)[0] == MACHINES[arch], "Wrong PE architecture")
-    for relative in ["LICENSE", "LICENSES.chromium.html", "NATIVE-NOTICE.txt", "resources/app/main.cjs",
+    for relative in ["LICENSE", "NOTICE", "ELECTRON-LICENSE.txt", "LICENSES.chromium.html", "NATIVE-NOTICE.txt", "resources/app/main.cjs",
                      "resources/app/client/app.js", "resources/app/client/NOTICE.txt"]:
         require((root / relative).stat().st_size > 0, f"Missing {relative}")
     png = (app / "client/icon.png").read_bytes()

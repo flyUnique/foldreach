@@ -3,6 +3,7 @@ plugins {
 }
 
 def web = file('../../web')
+def root = file('../..')
 def bundle = tasks.register('buildController', Exec) {
     workingDir web
     commandLine 'pnpm', 'build'
@@ -13,6 +14,7 @@ def bundle = tasks.register('buildController', Exec) {
 def resources = tasks.register('stageController', Sync) {
     dependsOn bundle
     from(new File(web,'build')) { include 'app.js', 'app.css', 'icon.png', 'index.html', 'NOTICE.txt' }
+    from(root) { include 'LICENSE', 'NOTICE' }
     into layout.buildDirectory.dir('generated/controller')
 }
 

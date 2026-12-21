@@ -4,6 +4,8 @@
 
 默认生成供本机验证的开发包。仓库没有公共更新地址、发布证书、签名私钥或应用商店账户。命令从仓库根目录运行，签名材料放在仓库外。涉及公证、时间戳或微信上传的选项会访问对应外部服务，只在准备提交时使用。
 
+所有平台分发包都随包携带 Foldreach 的 `LICENSE` 和 `NOTICE`。Windows 与 Linux 放在应用根目录，macOS 放在 `Contents/Resources`，Android 放在 APK/AAB 的 `assets`，HarmonyOS 放在 `resources/rawfile`，浏览器和微信包放在归档根目录。Electron、WebRTC、FreeRDP、Go 及其他依赖的原有声明继续保留在各自的 `NOTICE.txt`、`NATIVE-NOTICE.txt` 或组件许可文件中。
+
 ## 本地交付目录
 
 本次使用 `Foldreach-0.5.2-complete.zip` 及同名 `.sha256`。先通过独立可信渠道核对摘要，再解压至空目录。用浏览器打开 `index.html` 选择本机平台。服务器按 `START-HERE.md` 执行。命令所需源码在单独的 `Foldreach-0.5.2-source.zip` 中，服务包内也附有同一份源码。解压源码后先在其根目录运行 `python3 -B release/verify.py`。保持已核验的运行目录只读，另行建立构建和部署目录。

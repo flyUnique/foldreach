@@ -78,6 +78,11 @@ def compare_web(bundle, prefix):
         assert bundle.read(prefix+name) == content, (bundle.filename,name)
 
 
+def compare_legal(bundle, prefix):
+    for name in ['LICENSE', 'NOTICE']:
+        assert bundle.read(prefix + name) == (ROOT / name).read_bytes(), (bundle.filename, name)
+
+
 def desktop_files():
     source = {'resources/app/'+p.name: p.read_bytes() for p in [*DESKTOP.glob('*.cjs'),DESKTOP/'package.json']}
     source['resources/app/client/tap.js'] = (DESKTOP/'tap.js').read_bytes()
@@ -95,8 +100,9 @@ def windows(arch,cpu):
         for name in ['Foldreach.exe','resources/app/native/foldreach-input.exe']:
             with package.open('Foldreach/'+name) as reader:
                 executable(reader.read(4096),'windows',cpu)
+        compare_legal(package, 'Foldreach/')
         assert all(package.getinfo('Foldreach/'+n).file_size > 0 for n in
-                   ['LICENSE','LICENSES.chromium.html','NATIVE-NOTICE.txt'])
+                   ['ELECTRON-LICENSE.txt','LICENSES.chromium.html','NATIVE-NOTICE.txt'])
         assert 'Foldreach/resources/default_app.asar' not in package.namelist()
 
 
@@ -108,7 +114,7 @@ def windows(arch,cpu):
 def linux_tree(stream,cpu,deb):
     files = desktop_files()
     required = set(files) | {'foldreach','resources/app/native/foldreach-input','chrome-sandbox',
-                             'LICENSE','LICENSES.chromium.html','NATIVE-NOTICE.txt'}
+                             'LICENSE','NOTICE','ELECTRON-LICENSE.txt','LICENSES.chromium.html','NATIVE-NOTICE.txt'}
     prefix = 'opt/foldreach/' if deb else 'Foldreach/'
     desktop = {'usr/share/applications/foldreach.desktop','usr/share/icons/hicolor/256x256/apps/foldreach.png'}
     with tarfile.open(fileobj=stream,mode='r|gz') as tf:
@@ -132,6 +138,8 @@ def linux_tree(stream,cpu,deb):
             required.remove(name)
             if name in files:
                 assert tf.extractfile(entry).read() == files[name], name
+            if name in {'LICENSE', 'NOTICE'}:
+                assert tf.extractfile(entry).read() == (ROOT / name).read_bytes(), name
             if name in {'foldreach','resources/app/native/foldreach-input'}:
                 assert entry.mode & 0o111 == 0o111, name
                 executable(tf.extractfile(entry).read(4096),'linux',cpu)
@@ -172,11 +180,13 @@ def mobile():
     for variant in ('preview','unsigned'):
         with archive(f'android/{BASE}-{variant}.apk') as apk:
             compare_web(apk,'assets/')
+            compare_legal(apk,'assets/')
             app = apk.read('classes.dex')
             assert b'postMessage' in app and b'FoldreachNative' in app
             assert all(word not in app for word in [b'10.0.2.2',b'desk.example.org',b'.relayqa',b'relay_ca'])
     with archive(f'harmonyos/{BASE}-unsigned.hap') as hap:
         compare_web(hap,'resources/rawfile/client/')
+        compare_legal(hap,'resources/rawfile/')
         app = json.loads(hap.read('module.json'))['app']
         assert app['bundleName']=='org.foldreach.controller' and app['versionName']==VERSION
         assert not app['debug'] and len(hap.read('ets/modules.abc'))>0
@@ -192,6 +202,7 @@ def mobile():
             with zipfile.ZipFile(DIST/f'harmonyos/{BASE}-unsigned.hap') as hap:
                 assert embedded.read('ets/modules.abc')==hap.read('ets/modules.abc')
     with archive(f'wechat/{BASE}-wechat.zip') as package:
+        compare_legal(package,'')
         assert json.loads(package.read('project.config.json'))['appid']=='touristappid'
         assert 'miniprogram/pages/controller/index.wxml' in package.namelist()
         for name in package.namelist():
@@ -201,8 +212,9 @@ def mobile():
 
 def gateway():
     with archive('gateway/Foldreach-web.zip') as package:
-        assert set(package.namelist())==set(WEB)
+        assert set(package.namelist())==set(WEB)|{'LICENSE','NOTICE'}
         compare_web(package,'')
+        compare_legal(package,'')
     for license_name in ['GO-LICENSE.txt','WEBSOCKET-LICENSE.txt','CLIENT-NOTICE.txt']:
         file('gateway/'+license_name)
     assert (DIST/'gateway/CLIENT-NOTICE.txt').read_bytes()==WEB['NOTICE.txt']
@@ -240,6 +252,8 @@ def apple():
             for path in ['MacOS/Foldreach','Frameworks/WebRTC.framework/Versions/A/WebRTC']:
                 assert mac.read(root+path)==(DIST/(root+path)).read_bytes()
             assert mac.read(root+'Resources/update-config.json')==CONFIG
+            for name in ['LICENSE', 'NOTICE']:
+                assert mac.read(root+'Resources/'+name)==(ROOT/name).read_bytes()
     with file(f'macos/{BASE}-macOS-local.dmg').open('rb') as dmg:
         dmg.seek(-512,2)
         assert dmg.read(4)==b'koly'

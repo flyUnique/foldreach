@@ -22,12 +22,12 @@ import verify
 
 VERSION = json.loads((ROOT / "release/version.json").read_text())["version"]
 BASE = "Foldreach-" + VERSION
-TOP = {".gitignore", "README.md", "AGENTS.md", "Package.resolved", "Package.swift",
+TOP = {".gitignore", "README.md", "AGENTS.md", "LICENSE", "NOTICE", "Package.resolved", "Package.swift",
        "Apps", "Foldreach.xcodeproj", "Relay", "Sources", "Tests", "android", "desktop", "docs",
        "harmonyos", "native", "release", "scripts", "web", "wechat"}
 # Only these public documents are needed directly inside the runtime bundle.
 DOCS = (
-    "README.md", "AGENTS.md", "Apps/WebRTC-LICENSE.txt", "Sources/ReachMobileLogin/Acknowledgments.txt",
+    "README.md", "AGENTS.md", "LICENSE", "NOTICE", "Apps/WebRTC-LICENSE.txt", "Sources/ReachMobileLogin/Acknowledgments.txt",
     "release/preflight.py", "release/verify.py", "release/version.json", "release/delivery.py",
     "release/update-config.json", "release/update.cjs",
     "docs/acceptance.md", "docs/acceptance-cross-platform.md", "docs/acceptance-lock-screen.md",
@@ -37,7 +37,7 @@ DOCS = (
     "docs/apple-improvements.md", "docs/architecture.md", "docs/cross-platform.md", "docs/release.md",
     "docs/readme/desktop.png", "docs/readme/phone.png",
 )
-GATEWAY = ["CLIENT-NOTICE.txt", "GO-LICENSE.txt", "WEBSOCKET-LICENSE.txt", "Foldreach-web.zip"] + [
+GATEWAY = ["CLIENT-NOTICE.txt", "GO-LICENSE.txt", "WEBSOCKET-LICENSE.txt", "LICENSE", "NOTICE", "Foldreach-web.zip"] + [
     f"foldreach-gateway-{system}-{cpu}" + (".exe" if system == "windows" else "")
     for system in ("linux", "windows", "darwin") for cpu in ("amd64", "arm64")]
 FORBIDDEN = {".key", ".pem", ".pfx", ".p12", ".jks", ".cer", ".p7b", ".p8", ".dmp", ".sqlite", ".db",

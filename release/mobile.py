@@ -18,6 +18,7 @@ from version import ROOT, load
 
 BUNDLE = "org.foldreach.controller"
 WEB = ["app.js", "app.css", "icon.png", "index.html", "NOTICE.txt"]
+LEGAL = ["LICENSE", "NOTICE"]
 
 
 def require(value, message):
@@ -31,6 +32,12 @@ def assets(package, prefix):
                 f"Stale client asset {name}")
 
 
+def legal(package, prefix):
+    for name in LEGAL:
+        require(package.read(prefix + name) == (ROOT / name).read_bytes(),
+                f"Stale legal asset {name}")
+
+
 def android_check(files, product):
     sdk = Path(os.getenv("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
     tools = sdk / "build-tools" / os.getenv("ANDROID_BUILD_TOOLS", "36.0.0")
@@ -38,7 +45,9 @@ def android_check(files, product):
     subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
     with ZipFile(apk) as android, ZipFile(bundle) as play, tempfile.TemporaryDirectory() as tmp:
         assets(android, "assets/")
+        legal(android, "assets/")
         assets(play, "base/assets/")
+        legal(play, "base/assets/")
         require(android.read("classes.dex") == play.read("base/dex/classes.dex"), "APK and AAB differ")
         # aapt2 reads protobuf manifests when packaged alongside resources.pb at the archive root.
         check = Path(tmp) / "base.apk"
@@ -91,6 +100,7 @@ def harmony_check(files, product):
                         and meta["versionCode"] == product["build"] and meta["versionName"] == product["version"],
                         "Wrong HAP identity, version or mode")
                 assets(package, "resources/rawfile/client/")
+                legal(package, "resources/rawfile/")
             require(hap.read("ets/modules.abc") == embedded.read("ets/modules.abc"), "HAP and APP differ")
         return str(summary["modules"][0]["apiVersion"]["compatible"])
 

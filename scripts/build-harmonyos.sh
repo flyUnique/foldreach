@@ -11,6 +11,7 @@ for scope in "$resources" harmonyos/AppScope/resources; do
     cp Apps/Assets.xcassets/AppIcon.appiconset/ios-1024.png "$scope/base/media/app_icon.png"
 done
 cp web/build/{app.js,app.css,icon.png,index.html,NOTICE.txt} "$resources/rawfile/client/"
+cp "$root"/{LICENSE,NOTICE} "$resources/rawfile/"
 export PATH="$DEVECO_STUDIO_HOME/tools/hvigor/bin:$DEVECO_STUDIO_HOME/tools/ohpm/bin:$DEVECO_STUDIO_HOME/tools/node/bin:$PATH"
 cd harmonyos
 ohpm install
@@ -24,4 +25,7 @@ cp entry/build/default/outputs/default/entry-default-unsigned.hap "$out"
 unzip -tq "$out"
 for file in app.js app.css icon.png index.html NOTICE.txt; do
     unzip -p "$out" "resources/rawfile/client/$file" | cmp - "$root/web/build/$file"
+done
+for file in LICENSE NOTICE; do
+    unzip -p "$out" "resources/rawfile/$file" | cmp - "$root/$file"
 done

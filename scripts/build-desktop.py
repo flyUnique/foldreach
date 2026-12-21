@@ -29,6 +29,13 @@ def assets(target, executable, extension, system, cpu):
     app = target / 'resources/app'
     (app / 'native').mkdir(parents=True)
     (app / 'client').mkdir()
+    # Electron ships its own root LICENSE. Keep that attribution under a distinct
+    # name so the installed bundle can expose Foldreach's license and notice too.
+    electron_license = target / 'LICENSE'
+    if electron_license.is_file():
+        electron_license.rename(target / 'ELECTRON-LICENSE.txt')
+    shutil.copyfile(ROOT / 'LICENSE', target / 'LICENSE')
+    shutil.copyfile(ROOT / 'NOTICE', target / 'NOTICE')
     shutil.copyfile(ROOT / 'desktop/USAGE.txt', target / 'USAGE.txt')
     for file in [*SRC.glob('*.cjs'), SRC / 'package.json']:
         shutil.copy2(file, app / file.name)

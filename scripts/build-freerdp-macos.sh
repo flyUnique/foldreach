@@ -41,8 +41,8 @@ fi
     -DBUILD_SHARED_LIBS=OFF \
     -DWITH_LIBRARY_VERSIONING=OFF \
     -DMAC_BUNDLE=ON \
-    -DWITH_ABSOLUTE_PLUGIN_LOAD_PATHS=OFF
-"$cmake" --build "$build" --config Release --target MacFreeRDP
+    -DWITH_ABSOLUTE_PLUGIN_LOAD_PATHS=OFF >&2
+"$cmake" --build "$build" --config Release --target MacFreeRDP >&2
 
 executable="$build/client/Mac/cli/Release/MacFreeRDP"
 if [[ ! -x "$executable" ]]; then

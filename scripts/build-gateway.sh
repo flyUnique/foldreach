@@ -5,8 +5,10 @@ root="$PWD"
 (cd web && pnpm build)
 mkdir -p dist/gateway
 cp web/build/{app.js,app.css,icon.png,index.html,NOTICE.txt} native/cmd/gateway/site/
+cp "$root"/{LICENSE,NOTICE} native/cmd/gateway/site/
 cp web/build/NOTICE.txt dist/gateway/CLIENT-NOTICE.txt
-python3 -B scripts/portable.py web/build dist/gateway/Foldreach-web.zip app.js app.css icon.png index.html NOTICE.txt
+cp "$root"/{LICENSE,NOTICE} dist/gateway/
+python3 -B scripts/portable.py web/build dist/gateway/Foldreach-web.zip app.js app.css icon.png index.html NOTICE.txt LICENSE NOTICE
 cd native
 go test ./internal/gateway
 install -m 0644 "$(go list -m -f '{{.Dir}}' github.com/coder/websocket)/LICENSE.txt" "$root/dist/gateway/WEBSOCKET-LICENSE.txt"

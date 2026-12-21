@@ -17,6 +17,8 @@ const result = await build({
 new Script(await readFile('build/app.js','utf8'),{filename:'app.js'});
 await copyFile('index.html','build/index.html');
 await copyFile('../Apps/Assets.xcassets/AppIcon.appiconset/mac-256.png','build/icon.png');
+await copyFile('../LICENSE','build/LICENSE');
+await copyFile('../NOTICE','build/NOTICE');
 
 const licenses = ['Foldreach · 第三方许可',
     'The unmodified noVNC source is available from https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz and https://github.com/novnc/noVNC/tree/v1.7.0'];

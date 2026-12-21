@@ -71,7 +71,7 @@ class PackagedGateway(unittest.TestCase):
                             time.sleep(.05)
                     else:
                         self.fail('Gateway never listened on loopback')
-                    for file in ['app.js', 'app.css', 'index.html', 'icon.png', 'NOTICE.txt']:
+                    for file in ['app.js', 'app.css', 'index.html', 'icon.png', 'NOTICE.txt', 'LICENSE', 'NOTICE']:
                         self.assertEqual(fetch('/'+file), (ROOT/'web/build'/file).read_bytes(), file)
                     self.assertEqual(fetch('/?client=wechat'), fetch('/'))
                     self.assertEqual(fetch('/'+proof.name), proof.read_bytes())
