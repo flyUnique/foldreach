@@ -4,7 +4,7 @@
 
 ## 从两台设备开始
 
-在同一个可信局域网内，准备一台保持唤醒的 Mac、Windows、Linux 或 HarmonyOS 设备作为共享端，另一台设备打开 Foldreach。原生客户端可直接通过局域网配对。HarmonyOS 的普通应用包可以申请共享端屏幕采集，但系统级键鼠注入需要 `ohos.permission.CONTROL_DEVICE`，未获该权限时会保持仅查看。浏览器和微信需要额外的[网页入口](#浏览器与微信共用网关)。
+在同一个可信局域网内，准备一台保持唤醒的 Mac、Windows、Linux 或 HarmonyOS 设备作为共享端，另一台设备打开 Foldreach。原生客户端可直接通过局域网配对。HarmonyOS 共享端会检测锁屏、熄屏和后台，结束旧会话并释放输入状态，同时按目标私有地址选择网络接口。普通应用包可以申请共享端屏幕采集，但系统级键鼠注入需要 `ohos.permission.CONTROL_DEVICE`，未获该权限时会保持仅查看。浏览器和微信需要额外的[网页入口](#浏览器与微信共用网关)。
 
 1. 共享端在「工作台」选择「共享这台电脑 → 开启邀请」。选择对方可以到达的本机 IP。Mac 上选择「局域网」并生成配对码，授权屏幕录制。HarmonyOS 共享端按会话申请系统屏幕采集。要控制 Mac，还需开启辅助功能权限。HarmonyOS 设备只有在系统签发 `CONTROL_DEVICE` 后才可注入键鼠，普通发布包保持仅查看。
 2. 控制端在 5 分钟内扫码、从图片识别或粘贴共享端显示的完整配对码。工作台顶部的 10 位“设备编号”只用于核对身份，不是配对码。默认「仅查看」。需要键盘和鼠标时，选择「请求控制」并点击「连接」。
@@ -43,7 +43,7 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - 已有无人值守授权且未暂停时，Windows、Linux 可关闭工作台并留在系统托盘。托盘可打开工作台、停止共享、暂停或完全退出。桌面环境没有可用的托盘时请保留窗口，可再次启动程序唤回工作台。应用退出后不可接入。可在「设置 → 桌面应用」勾选「登录当前账户时启动工作台」，默认关闭。需要先登录系统。
 - 「停止共享」只结束当次会话。要阻止再次接入，请点「停止并暂停无人值守」，或从托盘暂停。暂停跨重启保存。设备遗失时请在每台共享端进入「已配对设备 → 撤销授权」或「移除设备」。控制端删除记录只影响自己。
 - Windows 需已登录的本地控制台和普通交互桌面，无法控制锁屏、UAC 安全桌面或高权限应用。Linux 共享请使用已解锁的本机 X11 会话，要求 systemd-logind 能确认当前用户、显示器和锁屏状态，键鼠还需要 XTest 和 RandR。可用 `echo "$XDG_SESSION_TYPE"` 检查会话类型。Wayland 可以控制其他设备。Wayland 共享端仅支持手动邀请与当次查看，需本机 logind 会话、系统屏幕共享门户和 PipeWire。批准后在系统选择器中选屏，取消则不发送画面。已有的 X11 无人值守授权在 Wayland 中暂停。
-- HarmonyOS 共享端只使用主屏并为每个会话建立独立采集标识。停止、取消或后台退出会清理采集会话和已按下的输入状态。`inputEventClient` 属于 API 26 的系统能力，普通应用无法申请 `ohos.permission.CONTROL_DEVICE`，所以官方普通包的 `canControl` 为假，控制端只能请求查看。
+- HarmonyOS 共享端每次准备会话时枚举 `display.getAllDisplays()`，主屏是 ArkWeb `HOME_SCREEN` 的实际视频源，次屏索引会在准备阶段安全拒绝。停止、取消、锁屏、熄屏、睡眠或后台退出会清理采集会话和已按下的输入状态。Network Kit 遍历所有 NetHandle，按 LAN 目标所在的 IPv4 前缀绑定接口，mesh TLS 使用默认网络并在系统不允许 TLS 绑定时回退默认路由。`inputEventClient` 属于 API 26 的系统能力，普通应用无法申请 `ohos.permission.CONTROL_DEVICE`，所以官方普通包的 `canControl` 为假，控制端只能请求查看。需要系统签名的控制变体可运行 `scripts/build-harmonyos-system-control.sh --release`，脚本结束后会恢复普通模块清单。
 - **设备簿包含本机身份私钥。** Windows 使用系统账户加密。Linux 优先使用桌面密钥环，建议在首次启动前启用并解锁密钥环。缺少可用加密后端时，Linux 会在用户专用目录内以明文创建新设备簿，目录权限 0700、文件 0600。已经加密的设备簿不会降级保存。请勿跨设备复制、同步或发送设备簿，设备遗失时请从其他共享端撤销对应授权。
 - Windows、Linux 锁屏、用户切换、休眠、主屏状态改变会停止共享。回到可用桌面后按已保存的权限恢复等待。Mac 锁屏连接需要另外开启系统屏幕共享和单独的设备授权，见[从控制端登录](../README.md#锁屏后从控制端登录)。只在可信设备和站点输入系统账号。切勿将 TCP 5900 转发到公网。
 - 一台共享电脑一次接受一条活动会话。主工作台开启临时邀请或主动连接时暂停后台接入。多机查看可在「已配对设备」中点「独立窗口查看」，Windows、Linux 最多五个额外的仅查看窗口。移除对应设备或修改路由会关闭相应窗口。
@@ -140,5 +140,5 @@ node scripts/build-wechat.mjs
 
 - 只构建一个桌面端可在脚本后指定 `linux-x64`、`linux-arm64`、`win32-x64` 或 `win32-arm64`。仅需暂存目录时加 `--stage-only`。脚本按照 `desktop/runtime.sha256` 校验 Electron。Linux x64 的 Debian 架构名为 amd64。
 - Android 使用 Gradle Wrapper、JDK 21、Android SDK 35 和 Build Tools 36.0.0。可设 `ANDROID_HOME`、`ANDROID_BUILD_TOOLS`。依赖已缓存时可加 `--offline`。包名 `org.foldreach.controller`。正式签名与预览签名可能不兼容，换签名前请先在每台被控电脑撤销旧设备。
-- HarmonyOS 需要 DevEco Studio、HarmonyOS SDK 26.0.1、ohpm 和 hvigor。最低 API 12。默认使用 macOS 的 DevEco 安装位置，可设 `DEVECO_STUDIO_HOME` 和 `DEVECO_SDK_HOME`。首次用 IDE 前运行打包脚本以生成本地资源。签名文件与配置请留在本机。
+- HarmonyOS 需要 DevEco Studio、HarmonyOS SDK 26.0.1、ohpm 和 hvigor。最低 API 12。默认使用 macOS 的 DevEco 安装位置，可设 `DEVECO_STUDIO_HOME` 和 `DEVECO_SDK_HOME`。首次用 IDE 前运行打包脚本以生成本地资源。签名文件与配置请留在本机。普通包使用 `scripts/build-harmonyos.sh --release`，有系统签名身份时才使用 `scripts/build-harmonyos-system-control.sh --release`。后者的 `module.system.json5` 请求 `CONTROL_DEVICE` 并声明仅在 EntryAbility 活动会话中使用，普通华为云或应用市场签名不能安装这个变体。
 - 上述步骤生成客户端基础产物。继续按[发布指南](release.md)构建 MSI、AAB、APP 与 Apple 归档，再执行跨端整包检查。生成新的控制台后，重新打包所有内嵌它的客户端和网关。保留 `pnpm-lock.yaml`、`go.sum`、Gradle Wrapper 与第三方许可。运行 `scripts/test-cross.sh` 检查共享代码和桌面组件。在 Mac 上准备好网关、HAP 和 Docker 后，可加 `--interop` 测试与 Swift 端的互通。详细步骤见[验收记录](acceptance-0.5.2.md)。

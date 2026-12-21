@@ -5,7 +5,7 @@ import { connection } from '@kit.NetworkKit';
 import { Axis, Button, inputEventClient, KeyCode } from '@kit.InputKit';
 import { display } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
-import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo, power, screenLock } from '@kit.BasicServicesKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { webview } from '@kit.ArkWeb';
 import { DeviceStore } from './storage/DeviceStore';
@@ -105,6 +105,7 @@ function canScan(): boolean {
 interface HostSession {
     id: string;
     displayID: number;
+    displayIndex: number;
     width: number;
     height: number;
     active: boolean;
@@ -113,6 +114,7 @@ interface HostSession {
     keyboard?: inputEventClient.KeyboardController;
     buttons: Set<Button>;
     keys: Set<KeyCode>;
+    inputQueue: Promise<void>;
 }
 
 const CONTROL_PERMISSION = 'ohos.permission.CONTROL_DEVICE';
@@ -239,11 +241,16 @@ export class Bridge {
     private expiry: number = -1;
     private hostSessions: Map<string, HostSession> = new Map();
     private captureSession?: string;
+    private lockTimer: number = -1;
+    private unlockedState: boolean = true;
+    private pollingState: boolean = false;
 
     constructor(context: common.UIAbilityContext, controller: webview.WebviewController) {
         this.context = context;
         this.controller = controller;
         this.store = new DeviceStore(context);
+        this.lockTimer = setInterval(() => { void this.pollDeviceState(); }, 1000);
+        void this.pollDeviceState();
     }
 
     private trusted(): boolean {
@@ -302,39 +309,98 @@ export class Bridge {
         catch (_) { return false; }
     }
 
+    /** Reads the platform lock and sleep state. A failure is treated as locked. */
+    private async isUnlocked(): Promise<boolean> {
+        try {
+            return power.isActive() && await power.isScreenOn() && !await screenLock.isScreenLocked();
+        } catch (_) { return false; }
+    }
+
+    private async pollDeviceState(): Promise<void> {
+        if (this.closed || this.pollingState) return;
+        this.pollingState = true;
+        try {
+            const unlocked = await this.isUnlocked();
+            const previous = this.unlockedState;
+            this.unlockedState = unlocked;
+            if (previous && !unlocked) {
+                this.stopHostSessions();
+                this.connections.forEach((link: Transport) => link.close());
+                this.reply({ topic: 'background', value: null });
+            } else if (!previous && unlocked && this.active) {
+                this.reply({ topic: 'refresh', value: null });
+            }
+        } finally {
+            this.pollingState = false;
+        }
+    }
+
     private async localAddresses(): Promise<string[]> {
         try {
-            const net = connection.getDefaultNetSync();
-            const properties = connection.getConnectionPropertiesSync(net);
-            return properties.linkAddresses.map(item => item.address.address)
-                .filter(address => /^10(?:\\.\\d{1,3}){3}$/.test(address) ||
-                    /^192\\.168(?:\\.\\d{1,3}){2}$/.test(address) ||
-                    /^172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}$/.test(address) ||
-                    /^100\\.(?:6[4-9]|[78]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2}$/.test(address));
+            const result: string[] = [];
+            const seen: Set<string> = new Set();
+            for (const net of connection.getAllNetsSync()) {
+                try {
+                    const properties = connection.getConnectionPropertiesSync(net);
+                    for (const item of properties.linkAddresses) {
+                        const address = item.address.address;
+                        const privateAddress = /^10(?:\\.\\d{1,3}){3}$/.test(address) ||
+                            /^192\\.168(?:\\.\\d{1,3}){2}$/.test(address) ||
+                            /^172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}$/.test(address) ||
+                            /^100\\.(?:6[4-9]|[78]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2}$/.test(address);
+                        if (privateAddress && !seen.has(address)) {
+                            seen.add(address);
+                            result.push(address);
+                        }
+                    }
+                } catch (_) { /* A network can disappear during enumeration. */ }
+            }
+            return result;
         } catch (_) { return []; }
     }
 
+    private async availableDisplays(): Promise<Array<display.Display>> {
+        const primary = display.getDefaultDisplaySync();
+        let screens: Array<display.Display> = [];
+        try { screens = await display.getAllDisplays(); } catch (_) { screens = [primary]; }
+        const live = screens.filter((screen: display.Display): boolean =>
+            screen.alive && screen.width > 0 && screen.height > 0);
+        const ordered = live.filter((screen: display.Display): boolean => screen.id === primary.id);
+        ordered.push(...live.filter((screen: display.Display): boolean => screen.id !== primary.id));
+        return ordered.length ? ordered : [primary];
+    }
+
     private async prepareHost(request: Request): Promise<Value> {
-        if (!sessionID(request.session)) throw new Error('invalid');
+        if (!this.active || !sessionID(request.session) || !this.unlockedState || !await this.isUnlocked()) throw new Error('locked');
         const existing = this.hostSessions.get(request.session);
         if (existing) throw new Error('busy');
-        if (request.index !== 0 || request.displays) throw new Error('permission');
+        if (!Number.isInteger(request.index) || request.index < 0) throw new Error('invalid');
+        const screens = await this.availableDisplays();
+        const count = request.displays ? screens.length : 1;
+        if (request.index >= count) throw new Error('permission');
         const control = !!request.control;
         if (control && !await this.canInject()) throw new Error('permission');
-        const screen = display.getDefaultDisplaySync();
+        // ArkWeb exposes HOME_SCREEN only. Keep the display index stable and
+        // reject a secondary physical display before capture rather than
+        // silently sharing the primary display under a different label.
+        if (request.index !== 0) throw new Error('media');
+        const screen = screens[request.index];
         if (!screen.alive || screen.width <= 0 || screen.height <= 0) throw new Error('media');
         const session: HostSession = {
-            id: request.session, displayID: screen.id, width: screen.width, height: screen.height,
-            active: false, control: control, buttons: new Set<Button>(), keys: new Set<KeyCode>()
+            id: request.session, displayID: screen.id, displayIndex: request.index,
+            width: screen.width, height: screen.height, active: false, control: control,
+            buttons: new Set<Button>(), keys: new Set<KeyCode>(), inputQueue: Promise.resolve()
         };
         this.hostSessions.set(request.session, session);
         const media: HostMedia = {
-            width: screen.width, height: screen.height, count: 1, loopback: false, scaleFactor: 1
+            width: screen.width, height: screen.height, count: count, loopback: false,
+            scaleFactor: screen.densityDPI > 0 ? screen.densityDPI / 160 : 1
         };
         return media;
     }
 
     private async captureHost(request: Request): Promise<null> {
+        if (!this.active || !this.unlockedState || !await this.isUnlocked()) throw new Error('locked');
         const session = this.hostSessions.get(request.session);
         if (!session) throw new Error('invalid');
         this.captureSession = session.id;
@@ -342,6 +408,7 @@ export class Bridge {
     }
 
     private async activateHost(request: Request): Promise<null> {
+        if (!this.active || !this.unlockedState || !await this.isUnlocked()) throw new Error('locked');
         const session = this.hostSessions.get(request.session);
         if (!session) throw new Error('invalid');
         if (session.control) {
@@ -353,8 +420,16 @@ export class Bridge {
             } catch (_) {
                 session.mouse = undefined;
                 session.keyboard = undefined;
+                this.hostSessions.delete(request.session);
+                if (this.captureSession === request.session) this.captureSession = undefined;
                 throw new Error('input');
             }
+        }
+        if (this.hostSessions.get(request.session) !== session || !this.active ||
+            !this.unlockedState || !await this.isUnlocked()) {
+            this.hostSessions.delete(request.session);
+            await this.releaseHost(session);
+            throw new Error('locked');
         }
         session.active = true;
         return null;
@@ -363,22 +438,38 @@ export class Bridge {
     private async closeHost(request: Request): Promise<null> {
         const session = this.hostSessions.get(request.session);
         if (!session) return null;
-        if (session.mouse) {
-            for (const button of session.buttons) await session.mouse.releaseButton(button).catch(() => {});
-        }
-        if (session.keyboard) {
-            for (const key of session.keys) await session.keyboard.releaseKey(key).catch(() => {});
-        }
-        session.buttons.clear();
-        session.keys.clear();
         this.hostSessions.delete(request.session);
         if (this.captureSession === request.session) this.captureSession = undefined;
+        await this.releaseHost(session);
         return null;
     }
 
-    private async inputHost(request: Request): Promise<null> {
-        const session = this.hostSessions.get(request.session);
-        if (!session || !session.active || !session.control || !session.mouse || !session.keyboard) {
+    private async releaseHost(session: HostSession): Promise<void> {
+        session.active = false;
+        await session.inputQueue.catch(() => {});
+        const mouse = session.mouse;
+        const keyboard = session.keyboard;
+        session.mouse = undefined;
+        session.keyboard = undefined;
+        if (mouse) {
+            for (const button of session.buttons) await mouse.releaseButton(button).catch(() => {});
+        }
+        if (keyboard) {
+            for (const key of session.keys) await keyboard.releaseKey(key).catch(() => {});
+        }
+        session.buttons.clear();
+        session.keys.clear();
+    }
+
+    private stopHostSessions(): void {
+        const sessions = Array.from(this.hostSessions.values());
+        this.hostSessions.clear();
+        this.captureSession = undefined;
+        for (const session of sessions) void this.releaseHost(session);
+    }
+
+    private async performInput(session: HostSession, request: Request): Promise<null> {
+        if (!session.active || !this.unlockedState || !session.mouse || !session.keyboard) {
             throw new Error('permission');
         }
         const input = request.input;
@@ -444,9 +535,20 @@ export class Bridge {
         throw new Error('invalid');
     }
 
+    private async inputHost(request: Request): Promise<null> {
+        if (!this.active || !this.unlockedState || !await this.isUnlocked()) throw new Error('locked');
+        const session = this.hostSessions.get(request.session);
+        if (!session || !session.active || !session.control || !session.mouse || !session.keyboard) {
+            throw new Error('permission');
+        }
+        const operation = session.inputQueue.then(() => this.performInput(session, request));
+        session.inputQueue = operation.then(() => {}, () => {});
+        return operation;
+    }
+
     /** Grants a WebView screen capture request only after a live host session asked for it. */
     allowScreenCapture(): boolean {
-        if (!this.captureSession || !this.hostSessions.has(this.captureSession)) return false;
+        if (!this.unlockedState || !this.active || !this.captureSession || !this.hostSessions.has(this.captureSession)) return false;
         this.captureSession = undefined;
         return true;
     }
@@ -514,7 +616,9 @@ export class Bridge {
 
     private async handle(request: Request): Promise<Value> {
         if (request.op === 'info') {
-            const info: Info = { platform: 'harmonyos', host: true, unlocked: true, canControl: await this.canInject(),
+            const unlocked = await this.isUnlocked();
+            this.unlockedState = unlocked;
+            const info: Info = { platform: 'harmonyos', host: true, unlocked: unlocked, canControl: unlocked && await this.canInject(),
                 addresses: await this.localAddresses(), camera: canScan() };
             return info;
         }
@@ -572,6 +676,7 @@ export class Bridge {
     foreground(active: boolean): void {
         this.active = active;
         if (active) return;
+        this.stopHostSessions();
         if (!this.choosing || this.closed) this.clearDocument();
         this.reply({ topic: 'background', value: null });
         this.connections.forEach((link: Transport) => link.close());
@@ -579,6 +684,10 @@ export class Bridge {
 
     destroy(): void {
         this.closed = true;
+        if (this.lockTimer >= 0) {
+            clearInterval(this.lockTimer);
+            this.lockTimer = -1;
+        }
         this.foreground(false);
         this.store.close();
     }

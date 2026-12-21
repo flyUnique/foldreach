@@ -319,11 +319,19 @@ D 的最慢一页耗时更短，但静止时会反复调整分辨率。恢复清
 
 ### 2026-12-21 HarmonyOS 共享端实现与云调试复测
 
-- **共享端实现** `Bridge.ets` 现在提供 `prepare`、`capture`、`activate`、`input` 和 `stop` 生命周期。每个会话固定默认显示器，屏幕采集请求只在活动共享会话申请后放行。鼠标移动、左右键、滚轮、按键按下和释放均校验坐标、范围和会话状态，结束或异常时释放保留的键和按钮。文本输入会把可表示的 ASCII 和控制字符转换为按键序列，无法用系统键码表示的 Unicode 字符会跳过。
+- **共享端实现** `Bridge.ets` 现在提供 `prepare`、`capture`、`activate`、`input` 和 `stop` 生命周期。每个会话枚举显示器并稳定主屏索引，ArkWeb `HOME_SCREEN` 只允许主屏作为实际视频源，次屏请求在准备阶段安全拒绝。屏幕采集请求只在活动、已解锁的共享会话申请后放行。鼠标移动、左右键、滚轮、按键按下和释放均校验坐标、范围和会话状态，结束或异常时串行等待输入队列并释放保留的键和按钮。文本输入会把可表示的 ASCII 和控制字符转换为按键序列，无法用系统键码表示的 Unicode 字符会跳过。
 - **系统权限** 键鼠注入调用 HarmonyOS `inputEventClient`，接口要求 API 26 的 `ohos.permission.CONTROL_DEVICE`。该权限属于系统级能力，普通应用等级无法在 `module.json5` 中声明。云端安装曾以“应用等级为 normal，只能使用 normal 等级的权限”拒绝带该声明的包，随后移除声明并重新构建。当前官方普通包正确报告 `canControl=false`，不会伪装成可控制设备。DevEco 构建仍会对这些系统 API 输出兼容性和权限提示，编译本身成功。
 - **本地构建和验签** `DEVECO_STUDIO_HOME=/Applications/DevEco-Studio.app/Contents ./scripts/build-harmonyos.sh --release` 通过。`release/mobile.py harmonyos` 通过 Profile、证书、包名、有效期、密钥匹配和 HAP/APP 验签。最新本地产物 HAP SHA-256 为 `51c90f03aabcaf29843d34df8f38c660d0654400817a496ff82d755d5d327625`，APP SHA-256 为 `5d9c84494184900c5d6e39522e51f7592f5b5a53facb8d7334aeedb0a4851762`。产物保留在仓库外的 `.build` 目录，未替换已发布 v0.5.2 资产。
 - **华为云两台电脑** MateBook Fold S（HarmonyOS 7.0.0.109）和 MateBook Fold UD（HarmonyOS 7.0.0.111）均安装当前普通签名 HAP 并启动进入工作台。两台设备均显示本机编号和「共享这台电脑」入口，折叠端工作台可以打开共享配置。云端设备没有可用私有局域网地址，跨网入口需要协调服务域名和访问密钥。
 - **链路覆盖** 由于云调试设备没有可达地址，且当前环境没有已配置的协调服务与 TURN 端点，本轮未宣称真实配对、画面传输、键鼠控制、弱网或强制中继通过。已实际确认安装、启动、共享入口、局域网地址缺失提示和系统权限降级路径。华为云调试会话已停止或按当前账号限制回收，未留下长期运行设备。
+
+### 2026-12-22 HarmonyOS 共享端安全与网络复测
+
+- **锁屏与后台** `Bridge.ets` 使用 `screenLock.isScreenLocked()`、`power.isScreenOn()` 和 `power.isActive()` 每秒复核状态。锁屏、熄屏、睡眠、后台和窗口销毁都会关闭信令、清空共享会话和一次性采集标识。输入按会话排队，停止时先禁止新输入、等待队列结束，再释放所有按下的键和鼠标按钮，避免旧回调改动新会话。
+- **显示器** `display.getAllDisplays()` 的结果按默认显示器优先排序，`prepare` 返回真实显示器数量、尺寸和密度。ArkWeb SDK 26 的 `WebCaptureMode` 只有 `HOME_SCREEN`，因此实际视频源固定为主屏。次屏索引不会复用主屏画面，而是返回媒体错误。设备上的多显示器真实画面切换仍需要 HarmonyOS 原生视频轨道接入，当前不宣称已完成次屏传输。
+- **网络接口** `Transport.ets` 遍历 `getAllNetsSync()` 和每个接口的 `linkAddresses`，按 IPv4 前缀选择包含局域网目标的 NetHandle，并在连接前调用 `bindSocket`。mesh TLS 优先绑定默认网络，旧系统拒绝 TLS 绑定时回退默认路由。接口消失、属性读取失败和 DNS 变化都会转为受控的不可用结果，不记录地址以外的凭据或报文。
+- **键鼠权限** 普通 `module.json5` 仍只申请 INTERNET 和 GET_NETWORK_INFO。新增 `module.system.json5` 和 `scripts/build-harmonyos-system-control.sh` 形成独立系统控制变体，清单声明 `CONTROL_DEVICE` 的用途和活动时机，脚本完成后恢复普通清单。普通签名包保持 `canControl=false`，系统变体需要华为系统签名才能安装，当前没有该签名身份，未对其进行华为云安装或真实注入验收。
+- **验证** `python3 -m unittest scripts/qa/test_harmonyos_host.py` 通过 5 项静态检查。普通包 `DEVECO_STUDIO_HOME=/Applications/DevEco-Studio.app/Contents ./scripts/build-harmonyos.sh --release` 编译成功，带系统权限的 `./scripts/build-harmonyos-system-control.sh --release` 编译成功，未签名 HAP 清单分别核对无权限和含 `CONTROL_DEVICE`，脚本退出后普通清单摘要不变。普通包又用仓库外 `Foldreach Release 2` 证书完成本地签名和 `release/mobile.py harmonyos` 验签，最终本地产物 HAP SHA-256 为 `0e8412713d2b8e8dbe00b545e3265caca8c2f22d77984137b129ca2804471119`，APP SHA-256 为 `e4bad0adeca7d4f61a72de1217ab61e4a1a8310d8f6b5841b82f677e888aca48`。三次构建均只有 SDK 的 API 版本和系统权限提示，没有 ArkTS 编译错误。华为云缺少可达 LAN 地址及协调服务/TURN 配置，本节没有把配对、画面、弱网、中继或真实键鼠控制写成通过。
 
 ### 系统远程协议适配
 

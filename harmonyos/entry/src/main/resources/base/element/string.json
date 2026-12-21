@@ -1,1 +1,4 @@
-{"string": [{"name":"module_description","value":"配对、查看和共享远程桌面"}]}
+{"string": [
+    {"name":"module_description","value":"配对、查看和共享远程桌面"},
+    {"name":"control_device_reason","value":"仅在已授权的 Foldreach 远程控制会话中注入键盘和鼠标事件"}
+]}

@@ -27,11 +27,68 @@ export class Transport {
         try { this.frames.feed(data); } catch (_) { this.close(); }
     }
 
+    private ipv4(value: string): number | undefined {
+        const pieces = value.split('.');
+        if (pieces.length !== 4 || !pieces.every((part: string): boolean =>
+            /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255)) return undefined;
+        return Number(pieces[0]) * 16777216 + Number(pieces[1]) * 65536 +
+            Number(pieces[2]) * 256 + Number(pieces[3]);
+    }
+
+    private sameSubnet(left: number, right: number, prefix: number): boolean {
+        if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+        if (prefix === 0) return true;
+        const block = Math.pow(2, 32 - prefix);
+        return Math.floor(left / block) === Math.floor(right / block);
+    }
+
+    /** Selects the interface whose route contains a private LAN target. */
+    private lanNetwork(target: string): connection.NetHandle | undefined {
+        const wanted = this.ipv4(target);
+        if (wanted === undefined) return undefined;
+        let fallback: connection.NetHandle | undefined;
+        try {
+            const defaultNet = connection.getDefaultNetSync();
+            fallback = defaultNet;
+            const defaultProperties = connection.getConnectionPropertiesSync(defaultNet);
+            for (const item of defaultProperties.linkAddresses) {
+                const address = this.ipv4(item.address.address);
+                if (address !== undefined && this.sameSubnet(address, wanted, item.prefixLength)) return defaultNet;
+            }
+            for (const net of connection.getAllNetsSync()) {
+                try {
+                    const properties = connection.getConnectionPropertiesSync(net);
+                    for (const item of properties.linkAddresses) {
+                        const address = this.ipv4(item.address.address);
+                        if (address !== undefined && this.sameSubnet(address, wanted, item.prefixLength)) return net;
+                    }
+                } catch (_) { /* The interface may disappear during roaming. */ }
+            }
+        } catch (_) { /* Binding is best effort; connect will report unavailable. */ }
+        return fallback;
+    }
+
+    private async bindSocket(tcp: socket.TCPSocket | socket.TLSSocket,
+        network: connection.NetHandle | undefined, address: string, family: number,
+        allowFallback: boolean = false): Promise<void> {
+        if (network) {
+            try { await network.bindSocket(tcp as socket.TCPSocket); }
+            catch (_) {
+                // NetHandle documents TCPSocket/UDPSocket. Some HarmonyOS
+                // releases accept a TLSSocket as well, while older releases
+                // reject the cast. Keep mesh connectivity on the default
+                // route when that platform limitation is encountered.
+                if (!allowFallback) throw new Error('network');
+            }
+        }
+        await tcp.bind({ address: address, family: family, port: 0 });
+    }
+
     private async connectLAN(target: string): Promise<void> {
         try {
             const tcp = socket.constructTCPSocketInstance();
             this.tcp = tcp;
-            await tcp.bind({ address: '0.0.0.0', family: 1, port: 0 });
+            await this.bindSocket(tcp, this.lanNetwork(target), '0.0.0.0', 1);
             this.check();
             tcp.on('message', (message: socket.SocketMessageInfo) => this.receive(message.message));
             tcp.on('close', () => this.close());
@@ -44,14 +101,15 @@ export class Transport {
 
     private async connectMesh(host: string): Promise<void> {
         try {
-            const addresses = await connection.getAddressesByName(host);
+            const network = connection.getDefaultNetSync();
+            const addresses = await network.getAddressesByName(host);
             this.check();
             const remote = addresses.find((a: connection.NetAddress) => a.family === 1) ?? addresses[0];
             if (!remote) throw new Error('unavailable');
             const family = remote.address.includes(':') ? 2 : 1;
             const tls = socket.constructTLSSocketInstance();
             this.tls = tls;
-            await tls.bind({ address: family === 2 ? '::' : '0.0.0.0', family: family, port: 0 });
+            await this.bindSocket(tls, network, family === 2 ? '::' : '0.0.0.0', family, true);
             this.check();
             await tls.setExtraOptions({ socketTimeout: 8 });
             this.check();

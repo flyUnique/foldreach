@@ -171,6 +171,10 @@ python3 -B release/mobile.py harmonyos dist/harmonyos/signed \
 - Android 通过 zipalign 和 apksigner 检查 APK，使用 jarsigner 严格验证 AAB，核对预期签名证书。此脚本使用 Unix 的标准输入设备，需要 macOS 或 Linux。参见 [Android 命令行构建](https://developer.android.com/build/building-cmdline)。
 - 鸿蒙使用同目录、同名的 `.p12`、`.cer`、`.p7b`，调用 DevEco SDK 的 hap-sign-tool。检查应用市场发布 Profile 的签名、分发类型、包名与有效期，核对密钥和签名证书。两个包分别签署并复核签名证书与原始 Profile。AppGallery 上架审核仍由正式发布人员完成。
 
+普通 HarmonyOS 发布包必须保持 `module.json5` 中没有 `ohos.permission.CONTROL_DEVICE`，这样才能由普通应用等级的华为证书安装。需要系统键鼠控制时，先获得华为系统签名身份，再运行 `scripts/build-harmonyos-system-control.sh --release`。脚本临时使用 `module.system.json5`，请求 `CONTROL_DEVICE`，声明只在 `EntryAbility` 活动会话中使用，并在退出时恢复普通清单。没有系统签名身份时，只能对未签名 HAP 做清单和构建检查，不能把该变体作为普通 Release 或华为云调试包发布。
+
+HarmonyOS 共享端在运行中每秒复核锁屏、屏幕和睡眠状态。状态变化、后台和窗口销毁都会结束会话并释放按键、鼠标按钮和采集请求。连接局域网目标时会枚举 NetHandle，按目标地址所在的链路前缀绑定套接字。显示器列表会通过 `getAllDisplays()` 枚举，ArkWeb 的 `HOME_SCREEN` 只支持主屏，次屏请求会在准备阶段拒绝。
+
 ### v0.5.2 HarmonyOS 官方签名验收
 
 本次使用华为开发者中心生成的 `Foldreach Release 2` 发布证书和 Release Profile，包名为 `org.foldreach.controller`，APP ID 为 `6917625044465407643`。`release/mobile.py harmonyos` 调用 DevEco `hap-sign-tool` 对 HAP 和 APP 签署并验签，同时校验 Profile 签名、`release`/`app_gallery` 类型、有效期、证书链和私钥公钥匹配。叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
