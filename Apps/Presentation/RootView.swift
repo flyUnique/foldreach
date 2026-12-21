@@ -32,12 +32,11 @@ struct RootView: View {
                         Label(item.rawValue, systemImage: item.icon).tag(item).padding(.vertical, 4)
                     }
                     .safeAreaInset(edge: .top) {
-                        HStack(spacing: 10) {
-                            Image(nsImage: NSApplication.shared.applicationIconImage)
-                                .resizable().frame(width: 40, height: 40)
-                            Text("Foldreach").font(.title2.bold())
+                        HStack {
+                            BrandLockup()
                             Spacer()
-                        }.padding(.horizontal, 14).padding(.vertical, 14)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 14)
                     }
                     .safeAreaInset(edge: .bottom) {
                         Label(model.standbyTitle, systemImage: model.ready.isEmpty ? "lock.shield" : "checkmark.shield.fill")

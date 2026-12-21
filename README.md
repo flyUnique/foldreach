@@ -1,6 +1,6 @@
-# Foldreach
+# 折距 Foldreach
 
-Foldreach 是一款按设备配对的远程桌面应用。Mac、Windows 和 Linux 可以互相控制，手机、平板和浏览器可以作为控制端。各端使用相同的配对码、设备身份校验和 WebRTC 会话协议。
+**折叠网络，直达桌面。** Foldreach（折距）是一款按设备配对的远程桌面应用。Mac、Windows 和 Linux 可以互相控制，手机、平板和浏览器可以作为控制端。各端使用相同的配对码、设备身份校验和 WebRTC 会话协议。
 
 **一次配对，按设备授权。** 在被控电脑上允许一台设备无人值守控制后，只要共享端处于可接入状态，在控制端点「控制」就能连接。无需重新生成配对码，也无需被控端再次确认。只想临时共享时，保留默认的单次批准即可。
 
@@ -28,7 +28,7 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 | 浏览器 | 支持 | — | 新版浏览器，可信的同源 Foldreach 网关 |
 | 微信小程序 | 支持 | — | 小程序入口和网页控制台，需配置正式 AppID、HTTPS 业务域名和网关 |
 
-**[各端安装与连接](docs/cross-platform.md)** · [Apple 新功能](docs/apple-improvements.md) · [自部署与控制中心](docs/control-center.md) · [打包与签名](docs/release.md) · [性能与资源](docs/performance-0.5.2.md) · [0.5.2 验收记录](docs/acceptance-0.5.2.md)
+**[各端安装与连接](docs/cross-platform.md)** · [品牌规范](docs/brand.md) · [Apple 新功能](docs/apple-improvements.md) · [自部署与控制中心](docs/control-center.md) · [打包与签名](docs/release.md) · [性能与资源](docs/performance-0.5.2.md) · [0.5.2 验收记录](docs/acceptance-0.5.2.md)
 
 **画质和流量**　日常办公可用「均衡」，弱网或低功耗设备可选「流畅」。单屏 X11 桌面静止后会降低采集频率，Windows 会在检测到静止画面后限制编码帧率。输入或画面变化后恢复。跨网使用「自动」时，首屏可能先显示较小的画面，测得带宽余量后逐步恢复。弱网快速滚动时，细字可能暂时变模糊。需要固定画质上限时可手动选档。两端都支持时，系统声音使用 Opus 压缩，持续数字静音时停止发送音频。声音仍需单独授权和主动播放。详见[不同画质下的 CPU、内存和带宽](docs/performance-0.5.2.md)。
 

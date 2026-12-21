@@ -3,8 +3,75 @@ import ReachCore
 
 extension Color {
     static let reach = Color(red: 0.31, green: 0.32, blue: 0.88)
+    static let reachDeep = Color(red: 0.10, green: 0.11, blue: 0.30)
+    static let reachSky = Color(red: 0.24, green: 0.57, blue: 0.95)
+    static let reachMint = Color(red: 0.41, green: 0.97, blue: 0.86)
     static let panel = Color("Card")
     static let canvas = Color("Canvas")
+}
+
+struct BrandMark: View {
+    var size: CGFloat = 34
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let rect = CGRect(origin: .zero, size: canvasSize)
+            let background = Path(roundedRect: rect, cornerRadius: size * 0.23)
+            context.fill(background, with: .linearGradient(
+                Gradient(colors: [.reach, .reachSky, .reachDeep]),
+                startPoint: .zero,
+                endPoint: CGPoint(x: size, y: size)
+            ))
+            var fold = Path()
+            fold.move(to: CGPoint(x: size * 0.23, y: size * 0.30))
+            fold.addLine(to: CGPoint(x: size * 0.80, y: size * 0.22))
+            fold.addLine(to: CGPoint(x: size * 0.52, y: size * 0.49))
+            fold.closeSubpath()
+            context.fill(fold, with: .color(.white))
+            var mint = Path()
+            mint.move(to: CGPoint(x: size * 0.23, y: size * 0.30))
+            mint.addLine(to: CGPoint(x: size * 0.45, y: size * 0.60))
+            mint.addLine(to: CGPoint(x: size * 0.71, y: size * 0.42))
+            mint.addLine(to: CGPoint(x: size * 0.46, y: size * 0.42))
+            mint.closeSubpath()
+            context.fill(mint, with: .color(.reachMint))
+            var tail = Path()
+            tail.move(to: CGPoint(x: size * 0.23, y: size * 0.30))
+            tail.addLine(to: CGPoint(x: size * 0.23, y: size * 0.74))
+            tail.addLine(to: CGPoint(x: size * 0.43, y: size * 0.61))
+            tail.addLine(to: CGPoint(x: size * 0.45, y: size * 0.60))
+            tail.closeSubpath()
+            context.fill(tail, with: .color(.white.opacity(0.67)))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct BrandLockup: View {
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: compact ? 8 : 10) {
+            BrandMark(size: compact ? 30 : 38)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("折距")
+                        .font(.system(size: compact ? 17 : 20, weight: .bold, design: .rounded))
+                    Text("Foldreach")
+                        .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+                if !compact {
+                    Text("折叠网络，直达桌面")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("折距 Foldreach，折叠网络，直达桌面")
+    }
 }
 
 extension Route {
@@ -96,7 +163,12 @@ struct Banner: View {
                 Text(deviceID).font(.system(.title, design: .monospaced, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .textSelection(.enabled)
-                Text("首次配对后可授权无人值守").font(.callout).foregroundStyle(.white.opacity(0.82))
+                HStack(spacing: 7) {
+                    Text("折叠网络，直达桌面").font(.callout.weight(.medium))
+                    Text("·").foregroundStyle(.white.opacity(0.45))
+                    Text("首次配对后可授权无人值守").font(.callout)
+                }
+                .foregroundStyle(.white.opacity(0.82))
             }
             .layoutPriority(1)
             Spacer()

@@ -89,8 +89,9 @@ export function Home({desk,devices}:Props & {devices:()=>void}) {
     const [host,setHost] = useState(false);
     return <>
         <section class="identity">
-            <div class="identity-details"><div class="eyebrow"><i/>本机设备</div>
+            <div class="identity-details"><div class="eyebrow"><i/>本机设备 <span class="brand-chip">FOLDREACH / PRIVATE MESH</span></div>
                 <div class="id-number mono">{shortID(desk.book.identity.key)}</div>
+                <strong class="identity-tagline">折叠网络，直达桌面</strong>
                 <span>{desk.info.portal?'Wayland 共享需逐次确认':'首次配对后可授权无人值守'}</span></div>
             <NetworkArt/>
         </section>

@@ -38,7 +38,7 @@ function App({desk}:Props) {
     const choose = (i:number) => { setIndex(i); window.scrollTo(0,0); };
     return <div class="shell">
         <nav aria-label="主导航">
-            <div class="brand"><img src="./icon.png" alt=""/>Foldreach</div>
+            <div class="brand"><img src="./icon.png" alt=""/><span><strong>折距</strong><em>Foldreach</em><small>折叠网络，直达桌面</small></span></div>
             <div class="tabs">
                 {tabs.map(({title,icon:Icon},i) => <button key={i} aria-label={title} aria-current={index === i ? 'page' : undefined}
                     onClick={() => choose(i)}><Icon size={20}/>{title}
@@ -47,7 +47,7 @@ function App({desk}:Props) {
             <div class="platform"><Monitor size={16}/>{platform} · 0.5.2</div>
         </nav>
         <main>
-            <header><h1>{tabs[index].title}</h1><span class="compact-brand"><img src="./icon.png" alt=""/>Foldreach</span></header>
+            <header><h1>{tabs[index].title}</h1><span class="compact-brand"><img src="./icon.png" alt=""/><span>折距</span></span></header>
             <Notice desk={desk}/>
             {index === 0 ? <Home desk={desk} devices={() => choose(1)}/> :
                 index === 1 ? <Devices desk={desk} home={() => choose(0)}/> :
