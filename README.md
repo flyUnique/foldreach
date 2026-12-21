@@ -24,7 +24,7 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 | Ubuntu / Linux | 支持 | 已解锁的 X11 桌面，Wayland 可手动共享画面 | x64、ARM64，推荐 Ubuntu 24.04 的 deb 包。Wayland 共享须逐次选屏，限查看 |
 | iPhone / iPad | 支持 | — | iOS 17 起，Xcode 签名安装 |
 | Android | 支持 | — | Android 10 起，使用新版系统 WebView |
-| HarmonyOS | 支持 | — | HarmonyOS 5 起，需 DevEco Studio 签名和真机验证 |
+| HarmonyOS | 支持 | — | HarmonyOS 5 起，v0.5.2 官方发布包已完成华为签名与本地验签，华为云调试通过 |
 | 浏览器 | 支持 | — | 新版浏览器，可信的同源 Foldreach 网关 |
 | 微信小程序 | 支持 | — | 小程序入口和网页控制台，需配置正式 AppID、HTTPS 业务域名和网关 |
 
@@ -38,8 +38,18 @@ Foldreach 协议仍是默认连接方式。已配对设备使用局域网地址�
 
 - 解压完整包，打开 `index.html`，按平台选择客户端。同一局域网的原生客户端可直接配对。网页和微信入口使用自己的[同源网关](docs/cross-platform.md#浏览器与微信共用网关)。
 - 自部署包在 `self-host` 目录，解开后按 `START-HERE.md` 操作。已附 Linux amd64 和 arm64 的 Python 与 coturn 运行镜像。首次部署需自行准备 Linux、Docker Compose、可信域名与证书。服务默认未运行。
-- 源码包解开后，先在源码根目录运行 `python3 -B release/verify.py`，再运行 `python3 -B release/preflight.py` 盘点材料。正式签名、更新站点和应用商店上传需另行配置。本次交付没有对外发布。
+- 源码包解开后，先在源码根目录运行 `python3 -B release/verify.py`，再运行 `python3 -B release/preflight.py` 盘点材料。签名材料不随源码包提供。v0.5.2 的 HarmonyOS 官方签名包已上传 GitHub Release，其他平台签名、更新站点和应用商店上传仍需另行配置。
 - 先通过可信渠道核对完整包的 SHA-256。使用 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS` 可检查解压后的各端文件。
+
+### HarmonyOS 官方签名与华为云调试
+
+v0.5.2 的 HarmonyOS HAP 与 APP 使用华为开发者中心的 `Foldreach Release 2` 发布证书和 Release Profile 签署，包名为 `org.foldreach.controller`，APP ID 为 `6917625044465407643`。本机使用 DevEco `hap-sign-tool` 完成 Profile、证书、包名、有效期、密钥匹配和 HAP/APP 验签，叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
+
+华为云调试在 Mate X8 真机（HarmonyOS 7.0.0.130）上安装成功并启动进入 Foldreach 工作台，配对入口正常显示，测试会话随后释放。HarmonyOS 当前是控制端，本次云调试覆盖安装、启动和界面加载，不代表已经连接到桌面共享主机。
+
+- [官方签名 HAP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.hap)，SHA-256 `830dda77caff160a08037796e96600a346595656100a58a4dfcf9d24b5279fa3`
+- [官方签名 APP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.app.zip)，SHA-256 `8952589b3506e2f80f99458268ae1d17147ffdec1e240a89b7788991a64598c0`
+- [完整 SHA-256 校验清单](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/SHA256SUMS)
 
 ## 首次配对并开启无人值守
 

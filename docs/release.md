@@ -2,7 +2,7 @@
 
 [使用说明](../README.md) · [跨端构建](cross-platform.md) · [跨端验收](acceptance-0.5.2.md) · [自部署服务](control-center.md)
 
-默认生成供本机验证的开发包。仓库没有公共更新地址、发布证书、签名私钥或应用商店账户。命令从仓库根目录运行，签名材料放在仓库外。涉及公证、时间戳或微信上传的选项会访问对应外部服务，只在准备提交时使用。
+默认生成供本机验证的开发包。仓库不保存签名私钥、证书口令或应用商店凭据。命令从仓库根目录运行，签名材料放在仓库外。v0.5.2 的 HarmonyOS 官方签名资产已发布到 GitHub Release，其他平台的签名和商店上传仍按各自流程执行。涉及公证、时间戳或微信上传的选项会访问对应外部服务，只在准备提交时使用。
 
 所有平台分发包都随包携带 Foldreach 的 `LICENSE` 和 `NOTICE`。Windows 与 Linux 放在应用根目录，macOS 放在 `Contents/Resources`，Android 放在 APK/AAB 的 `assets`，HarmonyOS 放在 `resources/rawfile`，浏览器和微信包放在归档根目录。Electron、WebRTC、FreeRDP、Go 及其他依赖的原有声明继续保留在各自的 `NOTICE.txt`、`NATIVE-NOTICE.txt` 或组件许可文件中。
 
@@ -17,7 +17,7 @@
 | macOS | 通用架构临时签名 ZIP 与 DMG | Developer ID、强化运行时、公证、装订及 Gatekeeper 验证 |
 | iOS | 未签名真机归档 ZIP | 配置团队、描述文件，按渠道重新归档并导出 |
 | Android | 测试证书预览 APK、未签名 APK 与 AAB | 正式签名并核对证书指纹 |
-| HarmonyOS | 未签名 HAP 与 APP | 使用匹配的证书和 Profile，签名并真机验证 |
+| HarmonyOS | 源码默认生成未签名 HAP 与 APP；v0.5.2 另有华为官方签名包 | 使用匹配的证书和 Profile，完成验签、云调试和覆盖升级后再发布 |
 | 微信与浏览器 | 导入工程、静态资源与六个独立网关 | 可信 HTTPS、AppID、业务域名及目标内核实测 |
 | 服务、更新 | 双架构离线镜像、部署脚本、校验程序 | 使用自有 TLS 证书和独立密钥。桌面更新源按需配置 |
 
@@ -169,7 +169,17 @@ python3 -B release/mobile.py harmonyos dist/harmonyos/signed \
 ```
 
 - Android 通过 zipalign 和 apksigner 检查 APK，使用 jarsigner 严格验证 AAB，核对预期签名证书。此脚本使用 Unix 的标准输入设备，需要 macOS 或 Linux。参见 [Android 命令行构建](https://developer.android.com/build/building-cmdline)。
-- 鸿蒙使用同目录、同名的 `.p12`、`.cer`、`.p7b`，调用 DevEco SDK 的 hap-sign-tool。检查应用市场发布 Profile 的签名、分发类型、包名与有效期，核对密钥和签名证书。两个包分别签署并复核签名证书与原始 Profile。平台账号、上架审核、真机安装由正式发布人员完成。
+- 鸿蒙使用同目录、同名的 `.p12`、`.cer`、`.p7b`，调用 DevEco SDK 的 hap-sign-tool。检查应用市场发布 Profile 的签名、分发类型、包名与有效期，核对密钥和签名证书。两个包分别签署并复核签名证书与原始 Profile。AppGallery 上架审核仍由正式发布人员完成。
+
+### v0.5.2 HarmonyOS 官方签名验收
+
+本次使用华为开发者中心生成的 `Foldreach Release 2` 发布证书和 Release Profile，包名为 `org.foldreach.controller`，APP ID 为 `6917625044465407643`。`release/mobile.py harmonyos` 调用 DevEco `hap-sign-tool` 对 HAP 和 APP 签署并验签，同时校验 Profile 签名、`release`/`app_gallery` 类型、有效期、证书链和私钥公钥匹配。叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
+
+华为云调试已在 Mate X8 真机（HarmonyOS 7.0.0.130）完成。上传的 HAP 安装成功并启动进入 Foldreach 工作台，配对入口正常显示，随后释放设备。HarmonyOS 是控制端，本次结果覆盖签名、安装、启动和界面加载，未宣称桌面主机远程控制已经建立。
+
+- [官方签名 HAP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.hap) — SHA-256 `830dda77caff160a08037796e96600a346595656100a58a4dfcf9d24b5279fa3`
+- [官方签名 APP](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.app.zip) — SHA-256 `8952589b3506e2f80f99458268ae1d17147ffdec1e240a89b7788991a64598c0`
+- [证书](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.cer)、[Release Profile](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/Foldreach-0.5.2-harmonyos.p7b)、[SHA256SUMS](https://github.com/flyUnique/foldreach/releases/download/v0.5.2/SHA256SUMS)
 
 ## 微信小程序
 

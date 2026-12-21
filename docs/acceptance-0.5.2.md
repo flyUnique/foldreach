@@ -309,6 +309,14 @@ D 的最慢一页耗时更短，但静止时会反复调整分辨率。恢复清
 
 ## 构建与互通检查
 
+### 2026-12-21 HarmonyOS 官方签名与华为云调试
+
+- **签名材料** 使用华为开发者中心的 `Foldreach Release 2` 发布证书和 Release Profile，包名 `org.foldreach.controller`，APP ID `6917625044465407643`。叶证书 SHA-256 为 `15EC158093ECB1A096823017CF639192C6A4903A10986FA67507EA238F6B1A76`。
+- **本地验签** 运行 `release/mobile.py harmonyos`，通过 Profile 签名、`release`/`app_gallery` 类型、有效期、证书链、密钥公钥匹配和 HAP/APP `verify-app` 检查。HAP SHA-256 为 `830dda77caff160a08037796e96600a346595656100a58a4dfcf9d24b5279fa3`，APP ZIP SHA-256 为 `8952589b3506e2f80f99458268ae1d17147ffdec1e240a89b7788991a64598c0`。
+- **华为云调试** 在 Mate X8 真机（HarmonyOS 7.0.0.130）上传并安装官方签名 HAP，云端显示“安装成功”，随后启动进入 Foldreach 工作台，配对入口正常显示。完成截图和界面检查后释放设备。
+- **覆盖边界** HarmonyOS 在当前架构中是控制端。本次验证覆盖官方签名、安装、启动和界面加载，不包含连接 Mac、Windows 或 Linux 桌面共享端的真实远程桌面控制。
+- **Release 资产** 官方 HAP、APP、证书、Profile 和 `SHA256SUMS` 已上传 `v0.5.2` Release。私钥、p12、密码和 CSR 保存在仓库外，未进入 Git 或 Release。
+
 ### 系统远程协议适配
 
 新增的桌面协议适配只覆盖启动本机系统客户端，不在 Foldreach 中实现或替换 RDP/VNC 服务器。适配层固定协议名、局域网私有 IPv4、端口范围和参数数组，拒绝公网上址、shell 拼接、用户名、密码及证书参数。Windows 的 RDP 使用 `mstsc.exe`，Linux 使用可发现的 FreeRDP 或 VNC 客户端，macOS 使用系统 `vnc://` 处理 Apple 屏幕共享，并通过 Microsoft Remote Desktop 的 `rdp://` 处理器或 FreeRDP 连接 Windows。协议探测只读取 RDP X.224 或 VNC RFB 首部，不进行认证。
@@ -326,10 +334,10 @@ macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <
 
 - SwiftPM 的调试构建通过 127 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。
-- 共享客户端通过 132 项 TypeScript 测试、桌面端 49 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信或鸿蒙设备上操作。
+- 共享客户端通过 132 项 TypeScript 测试、桌面端 49 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信设备上操作。HarmonyOS 已在华为云调试 Mate X8 真机上完成官方签名 HAP 的安装和启动复测。
 - 仅中继的三条独立连接分别验证 AV1、H.264、VP8 的实际协商和解码。浏览器、Android 模拟器安装的 APK、移动 Chrome 中的微信网页客户端、鸿蒙桥接模拟均与 Swift 端经 TURN 互通。兼容性另行覆盖 PCM 回退。
 - Ubuntu ARM64 和 x64 的 deb 双端在隔离 X11 中完成直连、带策略的强制中继、合成声音回放、虚拟键鼠、仅查看重连、换向与撤销。中继场景验证测试授权在连接期间降级及停用。无头 Wayland 通过 PipeWire 画面、控制降为仅查看和模拟锁屏结束会话检查。没有对宿主机桌面授权。
-- Windows ARM64 MSI 在隔离 Wine 中通过安装、开始菜单入口、升级、阻止降级、卸载和保留无关用户数据检查。用临时证书测试两种架构的 Authenticode、错误证书拒绝、APT 签名索引和被修改文件的拒绝。更新清单测试覆盖签名、篡改和两个 Linux 架构下的手动下载。Android 以测试密钥检查 APK、AAB，鸿蒙验证未签名 HAP、APP 的一致性并拒绝无效授权文件。各项均未对外发布。
+- Windows ARM64 MSI 在隔离 Wine 中通过安装、开始菜单入口、升级、阻止降级、卸载和保留无关用户数据检查。用临时证书测试两种架构的 Authenticode、错误证书拒绝、APT 签名索引和被修改文件的拒绝。更新清单测试覆盖签名、篡改和两个 Linux 架构下的手动下载。Android 以测试密钥检查 APK、AAB。鸿蒙完成华为官方发布证书和 Release Profile 签名，HAP、APP 通过本地验签，并在华为云调试真机完成安装启动复测。官方包已上传 v0.5.2 GitHub Release，私钥、p12、密码和 CSR 未上传。
 
 ## 复测
 
