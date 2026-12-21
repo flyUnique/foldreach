@@ -123,6 +123,8 @@ python3 -B release/apple.py macos dist/macos --dmg
 python3 -B release/apple.py ios dist/ios
 ```
 
+Xcode 的 Mac Debug 和 Release 目标都在构建阶段嵌入固定版本的 FreeRDP Cocoa helper。需要归档本地 Debug 包时运行 `scripts/package-macos-dev.sh`，它会生成 `dist/Foldreach-macOS-dev.zip` 及相邻的 SHA-256 文件。开发包与本地 Release 包都是临时签名，仍需按下文的 Developer ID 和公证流程才能通过 Gatekeeper。
+
 两端使用项目锁定的依赖版本，首次构建需要下载或准备好缓存。Mac 默认从 `dist/Foldreach.app` 暂存，检查应用及 WebRTC 的 arm64、x86_64 切片与签名，ZIP 解包后再检。可用 `--app` 指定另一份构建。`--dmg` 生成包含应用和「应用程序」快捷方式的磁盘映像，再用 hdiutil 核对。默认包带 `-local`。本地临时签名包请保留项目原有运行时配置，避免不同签名团队导致动态库无法载入。iOS 默认生成未签名真机归档和同名 ZIP。完整调试符号留在本机构建目录，交付 ZIP 只含归档信息、程序及随附的框架信息。Mac 打包时先在暂存副本去除调试路径再签名，原始符号可供本地诊断。
 
 ### Developer ID 和公证

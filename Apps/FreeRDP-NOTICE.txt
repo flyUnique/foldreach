@@ -1,5 +1,5 @@
-Foldreach bundles the native macOS client from FreeRDP when a release is built
-with FOLDREACH_FREERDP_APP or FOLDREACH_BUILD_FREERDP.
+Foldreach bundles the native macOS client from FreeRDP in every macOS Debug and
+Release build unless FOLDREACH_SKIP_FREERDP=1 is explicitly set.
 
 FreeRDP is Copyright The FreeRDP Project and contributors. It is
 licensed under the Apache License, Version 2.0. The source and license are

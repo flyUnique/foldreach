@@ -180,7 +180,9 @@ scripts/package-macos.sh
 
 `macos-rdp-retest.py` 会优先检测 Foldreach 包内的 FreeRDP，再检测 Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 RDP URI 并探测 Windows 的 X.224 响应。加上 `--connect --interactive` 后还会启动客户端、检查到目标端口的 established 连接，并要求确认已经看到 Windows 桌面。脚本不接收或记录密码。
 
-正式 macOS 包使用 `scripts/package-macos.sh`，脚本默认构建并将固定版本的 FreeRDP 原生 Cocoa 客户端放进 `Foldreach.app/Contents/Helpers/mfreerdp.app`。构建机需要 CMake，最终用户无需另装 FreeRDP、Microsoft Remote Desktop 或 Windows App。仅本地不带该组件的开发包可显式设置 `FOLDREACH_SKIP_FREERDP=1`。
+macOS 的 Xcode Debug、Release 和 `scripts/package-macos.sh` 都会构建并将固定版本的 FreeRDP 原生 Cocoa 客户端放进 `Foldreach.app/Contents/Helpers/mfreerdp.app`。构建机需要 CMake，最终用户无需另装 FreeRDP、Microsoft Remote Desktop 或 Windows App。只有显式设置 `FOLDREACH_SKIP_FREERDP=1` 时才会生成不带该组件的本地包。
+
+需要归档一个可直接运行的开发包时运行 `scripts/package-macos-dev.sh`。它输出 `dist/Foldreach-macOS-dev.zip` 和相邻校验文件，并拒绝覆盖已有产物。
 
 使用 Xcode 及其自带的 Swift 工具链。首次构建需要下载 [WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0)，SwiftPM 按清单内的 SHA-256 校验二进制。iOS 的系统登录使用 [RoyalVNCKit](https://github.com/royalapplications/royalvnc/tree/090b96eddeee183e9fec293c5cd881d302a4349d)。请同时保留根目录和 Xcode 工作区的 `Package.resolved`。
 

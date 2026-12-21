@@ -106,12 +106,12 @@
 		000000000000000000000036 = {
 			isa = XCBuildConfiguration;
 			name = Debug;
-			buildSettings = { PRODUCT_NAME = "Foldreach"; EXECUTABLE_NAME = Foldreach; PRODUCT_MODULE_NAME = Foldreach; INFOPLIST_FILE = Apps/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.foldreach.mac; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; SDKROOT = macosx; ENABLE_HARDENED_RUNTIME = NO; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGN_IDENTITY = "-"; };
+			buildSettings = { PRODUCT_NAME = "Foldreach"; EXECUTABLE_NAME = Foldreach; PRODUCT_MODULE_NAME = Foldreach; INFOPLIST_FILE = Apps/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.foldreach.mac; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; SDKROOT = macosx; ENABLE_HARDENED_RUNTIME = NO; FOLDREACH_BUILD_FREERDP = 1; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGN_IDENTITY = "-"; };
 		};
 		000000000000000000000037 = {
 			isa = XCBuildConfiguration;
 			name = Release;
-			buildSettings = { PRODUCT_NAME = "Foldreach"; EXECUTABLE_NAME = Foldreach; PRODUCT_MODULE_NAME = Foldreach; INFOPLIST_FILE = Apps/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.foldreach.mac; CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; SDKROOT = macosx; ENABLE_HARDENED_RUNTIME = NO; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGN_IDENTITY = "-"; };
+			buildSettings = { PRODUCT_NAME = "Foldreach"; EXECUTABLE_NAME = Foldreach; PRODUCT_MODULE_NAME = Foldreach; INFOPLIST_FILE = Apps/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.foldreach.mac; CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; SDKROOT = macosx; ENABLE_HARDENED_RUNTIME = NO; FOLDREACH_BUILD_FREERDP = 1; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGN_IDENTITY = "-"; };
 		};
 		000000000000000000000038 = {
 			isa = XCConfigurationList;
@@ -119,10 +119,23 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		000000000000000000000205 = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputFileListPaths = ();
+			inputPaths = ();
+			name = "Embed FreeRDP";
+			outputFileListPaths = ();
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nif [[ \"${FOLDREACH_BUILD_FREERDP:-0}\" != 1 ]]; then\n    exit 0\nfi\n\"${SRCROOT}/scripts/embed-freerdp-macos.sh\" \"${TARGET_BUILD_DIR}/${WRAPPER_NAME}\"\n";
+		};
 		000000000000000000000028 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 000000000000000000000038;
-			buildPhases = (00000000000000000000002A, 00000000000000000000002B, 000000000000000000000203,);
+			buildPhases = (00000000000000000000002A, 00000000000000000000002B, 000000000000000000000203, 000000000000000000000205,);
 			buildRules = ();
 			fileSystemSynchronizedGroups = (000000000000000000000003,);
 			dependencies = ();

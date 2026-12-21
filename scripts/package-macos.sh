@@ -2,21 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
+if [[ "${FOLDREACH_SKIP_FREERDP:-0}" == 1 ]]; then
+    build_freerdp=0
+else
+    build_freerdp=1
+fi
 xcodebuild -project Foldreach.xcodeproj -scheme 'Foldreach Mac' -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/Xcode \
-    -disableAutomaticPackageResolution -skipPackageUpdates build
+    -disableAutomaticPackageResolution -skipPackageUpdates \
+    FOLDREACH_BUILD_FREERDP="$build_freerdp" build
 app=".build/Xcode/Build/Products/Release/Foldreach.app"
 scripts/verify-macos.sh "$app"
-if [[ "${FOLDREACH_SKIP_FREERDP:-0}" != 1 ]]; then
-    if [[ "${FOLDREACH_BUILD_FREERDP:-1}" == 1 ]]; then
-        FOLDREACH_FREERDP_APP="$(scripts/build-freerdp-macos.sh)"
-    fi
-    if [[ -n "${FOLDREACH_FREERDP_APP:-}" ]]; then
-        scripts/bundle-freerdp-macos.sh "$app" "$FOLDREACH_FREERDP_APP"
-    else
-        echo 'The macOS package must contain MacFreeRDP. Use FOLDREACH_SKIP_FREERDP=1 only for a local development package.' >&2
-        exit 2
-    fi
+if [[ "${FOLDREACH_SKIP_FREERDP:-0}" != 1 && ! -x "$app/Contents/Helpers/mfreerdp.app/Contents/MacOS/MacFreeRDP" ]]; then
+    scripts/embed-freerdp-macos.sh "$app"
 fi
 work="$(mktemp -d "$PWD/dist/package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -38,4 +36,5 @@ if [[ -e dist/Foldreach.app ]]; then mv dist/Foldreach.app "$work/old.app"; fi
 mv "$work/Foldreach.app" dist/
 mv "$work/Foldreach-macOS.zip" dist/
 scripts/verify-macos.sh dist/Foldreach.app
+printf '%s  Foldreach-macOS.zip\n' "$(shasum -a 256 dist/Foldreach-macOS.zip | awk '{print $1}')" > dist/Foldreach-macOS.zip.sha256
 shasum -a 256 dist/Foldreach-macOS.zip
