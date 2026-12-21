@@ -15,8 +15,53 @@ test('protocol availability only exposes fixed system clients', () => {
     }[name]);
     assert.deepEqual(available('win32', {}, find), { rdp: 'Windows RDP', vnc: 'VNC' });
     assert.deepEqual(available('linux', {}, find), { rdp: 'Windows RDP', vnc: 'VNC' });
-    assert.deepEqual(available('darwin', {}, find), { vnc: 'VNC', screenSharing: 'Apple 屏幕共享' });
+    assert.deepEqual(available('darwin', {}, find), {
+        rdp: 'Windows RDP', vnc: 'VNC', screenSharing: 'Apple 屏幕共享'
+    });
     assert.deepEqual(available('android', {}, find), {});
+});
+
+test('macOS bundled FreeRDP is preferred in a development shell', async () => {
+    const app = '/tmp/Foldreach.app/Contents/Helpers/mfreerdp.app';
+    const executable = `${app}/Contents/MacOS/MacFreeRDP`;
+    const find = name => name === executable ? executable : name === 'open' ? '/usr/bin/open' : undefined;
+    assert.deepEqual(available('darwin', { FOLDREACH_FREERDP_APP: app }, find), {
+        rdp: 'Windows RDP', vnc: 'VNC', screenSharing: 'Apple 屏幕共享'
+    });
+    const events = new EventEmitter();
+    events.unref = () => {};
+    let invocation;
+    await launchNative({
+        platform: 'darwin', protocol: 'rdp', host: '192.168.50.8', port: 3389,
+        env: { FOLDREACH_FREERDP_APP: app }, find,
+        spawn: (command, args, options) => {
+            invocation = { command, args, options };
+            process.nextTick(() => events.emit('spawn'));
+            return events;
+        }
+    });
+    assert.equal(invocation.command, executable);
+    assert.deepEqual(invocation.args, ['/v:192.168.50.8:3389']);
+    assert.equal(invocation.options.cwd, app);
+});
+
+test('macOS Microsoft RDP handler receives an URI without credentials', async () => {
+    const events = new EventEmitter();
+    events.unref = () => {};
+    let invocation;
+    await launchNative({
+        platform: 'darwin', protocol: 'rdp', host: '10.20.30.40', port: 3390,
+        env: { FOLDREACH_RDP_HANDLER: '1' },
+        find: name => name === 'open' ? '/usr/bin/open' : undefined,
+        spawn: (command, args) => {
+            invocation = { command, args };
+            process.nextTick(() => events.emit('spawn'));
+            return events;
+        }
+    });
+    assert.equal(invocation.command, '/usr/bin/open');
+    assert.deepEqual(invocation.args, ['rdp://full%20address=s%3A10.20.30.40%3A3390']);
+    assert.equal(invocation.args.some(value => /pass|user|cred/i.test(value)), false);
 });
 
 test('native endpoint rejects public addresses, unknown protocols and invalid ports', () => {

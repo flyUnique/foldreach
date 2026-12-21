@@ -54,12 +54,12 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 
 ## 系统协议连接
 
-桌面控制端的设备卡片会在发现系统客户端后显示「系统协议」。选择已配对的局域网设备，再选择协议和端口即可打开系统客户端。Foldreach 只使用该设备簿中的私有地址来限制入口，系统客户端随后独立完成身份认证和证书检查。
+桌面控制端的设备卡片会显示「系统协议」。原生 macOS 界面在局域网设备上始终保留「Windows RDP」入口，Electron 桌面壳在发现可用系统客户端后显示「系统协议」。选择已配对的局域网设备，再选择协议和端口即可打开系统客户端。Foldreach 只使用该设备簿中的私有地址来限制入口，系统客户端随后独立完成身份认证和证书检查。
 
 - Windows 控制端使用系统 `mstsc.exe` 连接 Windows RDP，目标端口默认为 `3389`。
 - Linux 控制端按安装情况使用 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`。RDP 默认 `3389`，VNC 默认 `5900`。
 - macOS 控制端的「Apple 屏幕共享」使用系统 `vnc://地址:5900` 处理目标 Mac。
-- macOS 控制端连接 Windows 时优先使用 Foldreach 包内的 FreeRDP 原生 Cocoa 客户端。开发包未携带该组件时，才打开 Microsoft Remote Desktop 注册的 `rdp://` 处理器，或使用 PATH 和常见 Homebrew 路径中的 `xfreerdp`、`xfreerdp3`。
+- macOS 控制端连接 Windows 时优先使用 Foldreach 包内的 FreeRDP 原生 Cocoa 客户端。原生 SwiftUI 开发包和 Electron 桌面壳都支持这条入口。桌面壳可将 `MacFreeRDP.app` 放在 Electron `resources/mfreerdp.app`，或通过 `FOLDREACH_FREERDP_APP` 指定路径。开发包未携带该组件时，原生端会尝试 Launch Services 的 `rdp://` 处理器，桌面壳会检测 Microsoft Remote Desktop、Windows App、PATH 和常见 Homebrew 路径中的 `xfreerdp`、`xfreerdp3`，最后保留 `open rdp://` 的入口并在缺少处理器时提示。
 - 目标端必须由管理员提前启用服务、账户和防火墙。Foldreach 不自动开启 RDP、VNC 或屏幕共享，也不会保存系统账户密码。
 - 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
 

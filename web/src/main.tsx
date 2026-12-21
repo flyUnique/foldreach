@@ -22,7 +22,7 @@ const tabs = [
     {title:'使用指南',icon:BookOpen},
     {title:'设置',icon:Settings2}
 ];
-const names = {browser:'浏览器',android:'Android',harmonyos:'HarmonyOS',windows:'Windows',linux:'Linux'};
+const names = {browser:'浏览器',android:'Android',harmonyos:'HarmonyOS',windows:'Windows',linux:'Linux',macos:'macOS'};
 function App({desk}:Props) {
     const [index,setIndex] = useState(0);
     if (desk.session) return <SessionView key={desk.session.id} desk={desk}/>;

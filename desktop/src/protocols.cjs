@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn: defaultSpawn } = require('node:child_process');
+const { spawn: defaultSpawn, spawnSync: defaultSpawnSync } = require('node:child_process');
 const { lan } = require('./network.cjs');
 
 const labels = Object.freeze({
@@ -53,7 +53,74 @@ function commandCandidates(platform, protocol) {
     return [];
 }
 
+function bundledFreeRDPCandidates(env = process.env) {
+    const roots = [
+        env.FOLDREACH_FREERDP_APP,
+        env.FOLDREACH_RESOURCES_PATH && path.join(env.FOLDREACH_RESOURCES_PATH, 'mfreerdp.app'),
+        typeof process.resourcesPath === 'string' && path.join(process.resourcesPath, 'mfreerdp.app'),
+        typeof process.resourcesPath === 'string' && path.join(process.resourcesPath, 'helpers', 'mfreerdp.app'),
+        path.join(__dirname, 'mfreerdp.app'),
+        path.join(__dirname, 'helpers', 'mfreerdp.app'),
+        path.join(__dirname, '..', 'mfreerdp.app')
+    ].filter(Boolean);
+    return [...new Set(roots)].map(app => ({
+        app,
+        executable: path.join(app, 'Contents', 'MacOS', 'MacFreeRDP')
+    }));
+}
+
+function bundledFreeRDP(env = process.env, find = executable) {
+    for (const candidate of bundledFreeRDPCandidates(env)) {
+        if (find(candidate.executable, env)) {
+            return { name: 'bundled-freerdp', command: candidate.executable, cwd: candidate.app };
+        }
+    }
+}
+
+function macOSRdpHandlerAvailable(env = process.env, spawnSync = defaultSpawnSync) {
+    if (env.FOLDREACH_RDP_HANDLER === '1') return true;
+    if (env.FOLDREACH_RDP_HANDLER === '0') return false;
+    const home = env.HOME || '';
+    const paths = [
+        '/Applications/Microsoft Remote Desktop.app',
+        '/Applications/Windows App.app',
+        '/Applications/Microsoft Remote Desktop Beta.app',
+        home && path.join(home, 'Applications', 'Microsoft Remote Desktop.app'),
+        home && path.join(home, 'Applications', 'Windows App.app')
+    ].filter(Boolean);
+    if (paths.some(value => fs.existsSync(value))) return true;
+    try {
+        const result = spawnSync('/usr/bin/mdfind', [
+            'kMDItemCFBundleIdentifier == "com.microsoft.rdc.macos" || ' +
+            'kMDItemCFBundleIdentifier == "com.microsoft.rdc.macos.beta" || ' +
+            'kMDItemCFBundleIdentifier == "com.microsoft.windowsapp"'
+        ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        return result && result.status === 0 && result.stdout.trim().length > 0;
+    } catch {
+        return false;
+    }
+}
+
+function selectMacRdp(env = process.env, find = executable, spawnSync = defaultSpawnSync) {
+    const bundled = bundledFreeRDP(env, find);
+    if (bundled) return bundled;
+    for (const name of ['xfreerdp', 'xfreerdp3']) {
+        const command = find(name, env);
+        if (command) return { name, command };
+    }
+    const open = find('/usr/bin/open', env) || find('open', env);
+    // Keep the RDP entry available in development shells even when Launch
+    // Services has not indexed the Microsoft client yet. `open` will return a
+    // failure at click time when no handler exists, which the renderer turns
+    // into a readable notice instead of hiding the connection choice.
+    if (open) return {
+        name: 'open-rdp-handler', command: open,
+        detected: macOSRdpHandlerAvailable(env, spawnSync)
+    };
+}
+
 function selectCommand(platform, protocol, env = process.env, find = executable) {
+    if (platform === 'darwin' && protocol === 'rdp') return selectMacRdp(env, find);
     for (const name of commandCandidates(platform, protocol)) {
         const command = find(name, env);
         if (command) return { name, command };
@@ -85,6 +152,7 @@ function commandLine(protocol, selected, host, port) {
     const address = `${host}:${port}`;
     if (protocol === 'rdp') {
         if (name === 'mstsc.exe') return [selected.command, ['/v:' + address, '/prompt']];
+        if (name === 'open-rdp-handler') return [selected.command, [`rdp://full%20address=s%3A${host}%3A${port}`]];
         return [selected.command, ['/v:' + address]];
     }
     if (protocol === 'screenSharing') return [selected.command, ['vnc://' + address]];
@@ -108,8 +176,10 @@ function launchNative({ platform = process.platform, protocol, host, port, env =
     const [command, args] = commandLine(protocol, selected, host, port);
     return new Promise((resolve, reject) => {
         let child;
+        const options = { detached: true, stdio: 'ignore', windowsHide: true };
+        if (selected.cwd) options.cwd = selected.cwd;
         try {
-            child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
+            child = spawn(command, args, options);
         } catch { reject(Error('unavailable')); return; }
         if (!child || typeof child.once !== 'function') { reject(Error('unavailable')); return; }
         const failed = () => reject(Error('unavailable'));

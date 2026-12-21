@@ -110,10 +110,8 @@ struct DevicesPanel: View {
                             if case .lan = route {
                                 Button("Apple 屏幕共享") { openScreenSharing(route) }
                                     .buttonStyle(.bordered).controlSize(.large)
-                                if MacNativeProtocols.rdpAvailable {
-                                    Button("Windows RDP") { openWindowsRDP(route) }
-                                        .buttonStyle(.bordered).controlSize(.large)
-                                }
+                                Button("Windows RDP") { openWindowsRDP(route) }
+                                    .buttonStyle(.bordered).controlSize(.large)
                             }
                             #endif
                         }
@@ -284,21 +282,6 @@ private enum MacNativeProtocols {
         return (executable, app)
     }
 
-    private static let microsoftBundleIDs = [
-        "com.microsoft.rdc.macos",
-        "com.microsoft.rdc.macos.beta",
-        "com.microsoft.rdc.mac",
-        "com.microsoft.windowsapp"
-    ]
-
-    private static var microsoftRemoteDesktop: URL? {
-        for id in microsoftBundleIDs {
-            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return app }
-        }
-        guard let uri = URL(string: "rdp://full%20address=s%3A192.168.0.1%3A3389") else { return nil }
-        return NSWorkspace.shared.urlForApplication(toOpen: uri)
-    }
-
     private static var externalFreeRDP: URL? {
         let fixed = [
             "/opt/homebrew/bin/xfreerdp",
@@ -317,18 +300,15 @@ private enum MacNativeProtocols {
         return nil
     }
 
-    static var rdpAvailable: Bool {
-        bundledFreeRDP != nil || microsoftRemoteDesktop != nil || externalFreeRDP != nil
-    }
-
     static func openRDP(_ endpoint: NativeRemoteEndpoint) -> Bool {
         if let bundled = bundledFreeRDP,
            launchFreeRDP(bundled.executable, workingDirectory: bundled.app, endpoint: endpoint) {
             return true
         }
-        if microsoftRemoteDesktop != nil,
-           let url = URL(string: endpoint.rdpURI),
-           NSWorkspace.shared.open(url) {
+        // Launch Services can know about an RDP handler even when the app is
+        // installed outside the common bundle paths. Try the URI directly so
+        // Xcode development builds keep the same fallback as release builds.
+        if let url = URL(string: endpoint.rdpURI), NSWorkspace.shared.open(url) {
             return true
         }
         guard let freeRDP = externalFreeRDP else { return false }

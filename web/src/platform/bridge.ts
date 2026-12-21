@@ -1,6 +1,6 @@
 import { Fault, Reason, errors, fields, from64, hex, json, random } from '../core/protocol';
 
-export type Platform = 'browser' | 'windows' | 'linux' | 'android' | 'harmonyos';
+export type Platform = 'browser' | 'windows' | 'linux' | 'macos' | 'android' | 'harmonyos';
 export interface DeviceInfo {
     platform: Platform;
     addresses: string[];

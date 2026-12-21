@@ -11,6 +11,7 @@ const {ViewerWindows}=require('./viewer.cjs');
 const {available:availableProtocols,launchNative,probeNative}=require('./protocols.cjs');
 
 const windows = process.platform === 'win32';
+const macos = process.platform === 'darwin';
 const url='foldreach://app/index.html';
 const icon=path.join(__dirname,'client','icon.png');
 const executable=path.join(__dirname,'native','foldreach-input'+(windows?'.exe':''));
@@ -22,7 +23,7 @@ let win,tray,capture,watcher,network,book,saves,login,updater,offer,viewers;
 let updateJob;
 const restarts=[];
 const nearby=new Discovery(),wake=new Wake();
-const platform=windows?'windows':'linux';
+const platform=windows?'windows':macos?'macos':'linux';
 let suspended=false,locked=false,quitting=false;
 let state={};
 

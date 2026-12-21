@@ -154,7 +154,7 @@ function registration(identity:Identity, value:ManagedHost, role:'online'|'polic
     ensure(grant.route.kind === 'mesh' && grant.proof && /^[a-f0-9]{64}$/.test(grant.proof),'unauthorized');
     const basic = {role,room:identity.pair(peer,true),token:grant.proof};
     if (!grant.managed) return basic;
-    ensure(platform === 'linux' || platform === 'windows','unauthorized');
+    ensure(platform === 'linux' || platform === 'windows' || platform === 'macos','unauthorized');
     return {...basic,managed:true,hostID:fingerprint(identity.key),viewerID:fingerprint(peer),platform};
 }
 

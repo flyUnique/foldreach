@@ -98,7 +98,9 @@ function DesktopSettings({desk}:Props) {
     };
     const {autostart,updates}=desk.info;
     return <section class="card stack">
-        <Heading icon={Laptop} title="桌面应用">Foldreach 0.5.2 · {desk.info.platform==='linux'?'Linux':'Windows'}</Heading>
+        <Heading icon={Laptop} title="桌面应用">Foldreach 0.5.2 · {
+            desk.info.platform === 'linux' ? 'Linux' : desk.info.platform === 'macos' ? 'macOS' : 'Windows'
+        }</Heading>
         {autostart!==undefined && <label class="choice"><input type="checkbox" checked={autostart} disabled={busy}
             onChange={()=>void run('autostart')}/>登录当前账户时启动工作台</label>}
         {updates ? <div class="row wrap">

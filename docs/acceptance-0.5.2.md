@@ -346,11 +346,15 @@ python3 -m unittest scripts/qa/test_macos_rdp_retest.py
 
 测试覆盖客户端发现、RDP/VNC/Apple 参数构造、私有地址和端口校验、无凭据启动、RFB/RDP 首部探测及启动失败回收。当前隔离环境没有原生 Windows RDP 服务、TigerVNC 或 FreeRDP，因此未宣称真实系统客户端已连接到生产服务。原生复测仍需在目标系统分别启用 RDP 或 VNC 后执行。
 
+本次补齐 macOS 控制端入口。SwiftUI 设备卡片对局域网设备始终显示「Windows RDP」，开发包缺少内置 FreeRDP 时直接尝试系统 `rdp://` 处理器。Electron 桌面壳在 macOS 上报告 `macos` 平台，并按内置 FreeRDP、外部 FreeRDP、Microsoft Remote Desktop 或 Windows App 顺序选择客户端。桌面协议单测新增开发包内置客户端、系统处理器 URI 和工作目录检查，未把用户名、密码或证书放入参数。
+
+本机局域网复测使用 `10.5.100.102` 上的隔离合成 RDP 端点。`macos-rdp-retest.py` 检查 `rdp://full%20address=s%3A10.5.100.102:<port>`、X.224 响应、内置 `MacFreeRDP` 启动和传输套接字建立，结果通过。当前环境没有一台已知的 Windows RDP 主机和测试账户，因此这次记录不宣称真实 Windows 桌面登录成功。真实 Windows 复测仍需替换为目标机私有地址并加上 `--interactive`。
+
 macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <私有 IPv4> --connect --interactive`。正式包由 `scripts/package-macos.sh` 生成，脚本默认把 FreeRDP 原生 Cocoa 客户端内置到包内，无需用户另装客户端。脚本自动检测内置客户端、Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 `rdp://` URI，发送无凭据的 X.224 探测，再检查客户端是否建立到目标端口的传输连接。`--interactive` 还要求操作者确认已经看到 Windows 桌面。密码始终留在客户端认证流程中。
 
 - SwiftPM 的调试构建通过 127 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。
-- 共享客户端通过 132 项 TypeScript 测试、桌面端 49 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信设备上操作。HarmonyOS 已在华为云调试 Mate X8 真机上完成官方签名 HAP 的安装和启动复测。
+- 共享客户端通过 132 项 TypeScript 测试、桌面端 51 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信设备上操作。HarmonyOS 已在华为云调试 Mate X8 真机上完成官方签名 HAP 的安装和启动复测。
 - 仅中继的三条独立连接分别验证 AV1、H.264、VP8 的实际协商和解码。浏览器、Android 模拟器安装的 APK、移动 Chrome 中的微信网页客户端、鸿蒙桥接模拟均与 Swift 端经 TURN 互通。兼容性另行覆盖 PCM 回退。
 - Ubuntu ARM64 和 x64 的 deb 双端在隔离 X11 中完成直连、带策略的强制中继、合成声音回放、虚拟键鼠、仅查看重连、换向与撤销。中继场景验证测试授权在连接期间降级及停用。无头 Wayland 通过 PipeWire 画面、控制降为仅查看和模拟锁屏结束会话检查。没有对宿主机桌面授权。
 - Windows ARM64 MSI 在隔离 Wine 中通过安装、开始菜单入口、升级、阻止降级、卸载和保留无关用户数据检查。用临时证书测试两种架构的 Authenticode、错误证书拒绝、APT 签名索引和被修改文件的拒绝。更新清单测试覆盖签名、篡改和两个 Linux 架构下的手动下载。Android 以测试密钥检查 APK、AAB。鸿蒙完成华为官方发布证书和 Release Profile 签名，HAP、APP 通过本地验签，并在华为云调试真机完成安装启动复测。官方包已上传 v0.5.2 GitHub Release，私钥、p12、密码和 CSR 未上传。
