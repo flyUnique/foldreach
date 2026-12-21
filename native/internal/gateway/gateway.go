@@ -205,7 +205,7 @@ func firstFrame(mesh bool, data []byte) ([]byte, error) {
 	for d.More() {
 		token, err := d.Token()
 		key, ok := token.(string)
-		if !ok || err != nil || key != "room" && key != "role" && key != "pair" {
+		if !ok || err != nil || key != "room" && key != "role" && key != "pair" && key != "protocol" {
 			return nil, invalid
 		}
 		if _, exists := fields[key]; exists {
@@ -225,6 +225,9 @@ func firstFrame(mesh bool, data []byte) ([]byte, error) {
 	}
 	role := fields["role"]
 	if role != "join" && role != "presence" || !roomID.MatchString(fields["room"]) {
+		return nil, invalid
+	}
+	if version, ok := fields["protocol"]; ok && version != "foldreach/1" {
 		return nil, invalid
 	}
 	if pair, ok := fields["pair"]; ok && (role != "join" || !roomID.MatchString(pair)) {

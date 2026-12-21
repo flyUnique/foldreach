@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { ArrowRight, ArrowUpRight, ClipboardPaste, LockKeyhole, MonitorUp, ScanLine, ShieldCheck } from 'lucide-preact';
-import { Access, Reason, parseInvite, reason, shortID } from '../core/protocol';
+import { Access, Reason, normalizeInvite, parseInvite, reason, shortID } from '../core/protocol';
 import { ErrorLine, Heading, Mode, Props } from './common';
 import { AddressEditor, Quick, StandbyPanel, routeName } from './devices';
 import { Camera, Photo } from './scan';
@@ -32,7 +32,7 @@ function Connect({desk}:Props) {
     const [camera,scan] = useState(false);
     const [manual,showManual] = useState(false);
     const field = useRef<HTMLInputElement>(null);
-    const change = (code: string) => { setValue(code.trim()); setError(undefined); showManual(false); };
+    const change = (code: string) => { setValue(normalizeInvite(code)); setError(undefined); showManual(false); };
     const fail = () => { scan(false); setError('scan'); };
     let target: string|undefined;
     try {
@@ -89,10 +89,10 @@ export function Home({desk,devices}:Props & {devices:()=>void}) {
     const [host,setHost] = useState(false);
     return <>
         <section class="identity">
-            <div class="identity-details"><div class="eyebrow"><i/>本机设备 <span class="brand-chip">FOLDREACH / PRIVATE MESH</span></div>
+            <div class="identity-details"><div class="eyebrow"><i/>本机设备编号 <span class="brand-chip">FOLDREACH / PRIVATE MESH</span></div>
                 <div class="id-number mono">{shortID(desk.book.identity.key)}</div>
                 <strong class="identity-tagline">折叠网络，直达桌面</strong>
-                <span>{desk.info.portal?'Wayland 共享需逐次确认':'首次配对后可授权无人值守'}</span></div>
+                <span>{desk.info.portal?'Wayland 共享需逐次确认':'这是核对用的短编号，配对需粘贴共享端生成的完整配对码'}</span></div>
             <NetworkArt/>
         </section>
         <Quick desk={desk} all={devices}/>

@@ -7,10 +7,12 @@ import { Feature, features, selectFeatures } from '../core/features';
 import { Wire, dial } from '../platform/wire';
 
 async function sendJSON(wire: Wire, data: object): Promise<void> {
-    await wire.send(utf8(JSON.stringify(data)));
+    await wire.send(utf8(JSON.stringify({...data,protocol:'foldreach/1'})));
 }
 async function receiveJSON(wire: Wire): Promise<Fields> {
-    return fields(json(await wire.receive()));
+    const value = fields(json(await wire.receive()));
+    ensure(value.protocol === undefined || value.protocol === 'foldreach/1', 'invalid');
+    return value;
 }
 
 export interface OfferPolicy {

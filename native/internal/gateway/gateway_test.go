@@ -47,6 +47,7 @@ func TestCoordinatorRegistration(t *testing.T) {
 		`{"role":"presence","room":"` + room + `","token":"x"}`, `{"role":"presence","room":"` + room + `","pair":"` + room + `"}`,
 		`{"role":"join","room":"invalid"}`, `{"role":"join","room":"` + room + `"}{}`,
 		`{"role":"join","room":"` + room + `","role":"host"}`,
+		`{"role":"join","room":"` + room + `","protocol":"foldreach/2"}`,
 	} {
 		if _, err := firstFrame(true, []byte(input)); err == nil {
 			t.Fatal("invalid request forwarded")
@@ -54,6 +55,9 @@ func TestCoordinatorRegistration(t *testing.T) {
 	}
 	for _, role := range []string{"join", "presence"} {
 		if _, err := firstFrame(true, []byte(`{"role":"`+role+`","room":"`+room+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := firstFrame(true, []byte(`{"role":"`+role+`","room":"`+room+`","protocol":"foldreach/1"}`)); err != nil {
 			t.Fatal(err)
 		}
 	}

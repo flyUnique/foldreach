@@ -11,7 +11,9 @@ from server import Coordinator
 
 async def read(reader):
     size = int.from_bytes(await asyncio.wait_for(reader.readexactly(4), 2), "big")
-    return json.loads(await reader.readexactly(size))
+    value = json.loads(await reader.readexactly(size))
+    value.pop("protocol", None)
+    return value
 
 
 class ServerTests(unittest.IsolatedAsyncioTestCase):
@@ -35,12 +37,22 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.coordinator.active, 0)
         self.assertFalse(self.coordinator.waiting)
 
-    async def register(self, role, token=None, room="1" * 64, pair=None):
+    async def register(self, role, token=None, room="1" * 64, pair=None, protocol=None):
         reader, writer = await asyncio.open_connection(*self.address)
         self.clients.append(writer)
-        data = json.dumps(dict(role=role, room=room, token=token, pair=pair)).encode()
+        value = dict(role=role, room=room, token=token, pair=pair)
+        if protocol is not None:
+            value["protocol"] = protocol
+        data = json.dumps(value).encode()
         writer.write(len(data).to_bytes(4, "big") + data)
         return reader, writer
+
+    async def test_protocol_version_is_explicit_and_unknown_versions_are_closed(self):
+        valid, _ = await self.register("join", protocol="foldreach/1")
+        self.assertEqual(await read(valid), {"status": "unavailable"})
+        unknown, _ = await self.register("join", protocol="foldreach/2")
+        with self.assertRaises(asyncio.IncompleteReadError):
+            await read(unknown)
 
     async def test_match_once_and_forward_both_directions(self):
         host, sender = await self.register("host", self.key)

@@ -75,6 +75,7 @@ docker compose -f compose.yaml -f compose.gateway.yaml ps gateway
 
 - 默认 `RELAY_ONLY=0`。切换为 `1` 后只使用中继候选，适合验证兜底路径。TURN 客户端使用 UDP 或 TCP，WebRTC 的媒体与数据通道保留端到端加密。此示例没有配置单独的 TURN over TLS 监听。
 - 临时邀请以访问密钥登记，等待上限 305 秒。无人值守使用设备对专属的 HMAC 登记凭据，保持心跳时没有该时限。信令转发上限为 180 秒、每方向 512 KiB。一次连接有两份按 [coturn TURN REST](https://github.com/coturn/coturn/blob/master/README.turnserver) 生成的临时凭据，期限 1 小时。服务器仅将它们交给受认证的主机，控制端凭据随主机同意消息加密下发。长时间中继会话可能需重新接入。
+- 登记 JSON 使用 `protocol: "foldreach/1"` 标识网络版本。新客户端和当前服务端会校验该字段，旧客户端缺少字段时仍可接入。服务端返回的 `waiting`、`heartbeat`、`paired`、`policy` 和拒绝响应都带当前版本，便于在升级不一致时区分协议故障和网络不可达。
 - 单机示例默认不记录设备清单。可选的 `TURN_HOSTS` 接受逗号分隔的域名，每个节点共用独立于主机访问密钥的 TURN 密钥。启用后按 TCP 3478 探测结果轮选，节点另行部署。默认每个来源每分钟补充 600 次登记或查询额度，允许短时突发。可调 `MAX_CONNECTIONS`、`MAX_WAITING` 和 `REQUESTS_PER_MINUTE`，请为查询、接入及策略复核保留连接容量。
 - 接入密钥是该服务实例的共享密钥。服务未实现多租户或防滥用计费。示例限制部分内部地址和分配数量。正式对公网开放前应根据实际网络限制出站目标、来源及带宽，更新并审核依赖，完成安全评估。当前仅建议受控试用。
 - 协调端能观察会合标识、客户端地址和时序。直连对端可以获得 ICE 候选中的地址。仅与可信设备配对。

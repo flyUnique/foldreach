@@ -61,11 +61,11 @@ test('opt in requires a managed coordinator at both boundaries, cap is explicit;
     const sample=fixture([good,limited]);
     const result=await remote(grant,sample);
     assert.equal(result.cap,'view');
-    assert.deepEqual(sample.writes,[{role:'online',...command}]);
+    assert.deepEqual(sample.writes,[{protocol:'foldreach/1',role:'online',...command}]);
     result.wire.close();
     const plain=fixture([{status:'waiting'},paired]);
     const basic=await remote({...grant,managed:false},plain);
-    assert.deepEqual(plain.writes,[{role:'online',room:command.room,token:command.token}]);
+    assert.deepEqual(plain.writes,[{protocol:'foldreach/1',role:'online',room:command.room,token:command.token}]);
     basic.wire.close();
     for (const replies of [[good,paired],[{status:'waiting'},limited],[good,{...limited,access:'admin'}]]) {
         const bad=fixture(replies);
@@ -78,7 +78,7 @@ test('live checks fail closed and never turn view into control',async()=>{
     const check=(payload:unknown,mode:'view'|'control')=>{
         const f=fixture([payload]);
         return policyCheck(host,peer,grant,mode,'linux',new AbortController().signal,f.open)
-            .finally(()=>{assert.ok(f.closed());assert.deepEqual(f.writes,[{role:'policy',...command}]);});
+            .finally(()=>{assert.ok(f.closed());assert.deepEqual(f.writes,[{protocol:'foldreach/1',role:'policy',...command}]);});
     };
     await check(ok,'view');
     await assert.rejects(check(ok,'control'));

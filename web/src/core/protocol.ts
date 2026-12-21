@@ -21,7 +21,7 @@ export type Input =
 export const errors = {
     backup: '无法读取恢复文件，请检查文件和备份口令。只可恢复到未使用过的新设备簿。',
     profile: '请检查设备名称、分组和可选的网卡地址。',
-    invalid: '连接信息无效，请检查配对码或两端版本。',
+    invalid: '配对码无效，请粘贴共享端生成的完整配对码，并确认两端版本一致。',
     expired: '配对码已过期，请在共享端重新生成。',
     unauthorized: '设备未获授权。请检查共享端的设备授权或重新配对。',
     timeout: '等待超时，请检查对端是否在线并重试。',
@@ -103,6 +103,11 @@ export function fingerprint(key: string): string { return hex(sha256(from64(key,
 export const shortID = (key: string) => fingerprint(key).slice(0,10).toUpperCase();
 export const now = () => Math.floor(Date.now() / 1000);
 
+/** Remove whitespace added while copying a QR payload between apps. */
+export function normalizeInvite(value: string): string {
+    return value.replace(/[\s\u200b-\u200d\u2060\ufeff]/g, '');
+}
+
 export function validateRoute(route: Route): Route {
     const { kind, address } = fields(route);
     ensure(typeof address === 'string' && address.length <= 253);
@@ -126,7 +131,8 @@ export function encodeInvite(invite: Invite): string {
 }
 
 export function parseInvite(input: string, time = now()): Invite {
-    const value = input.trim();
+    ensure(typeof input === 'string');
+    const value = normalizeInvite(input);
     ensure(value.length <= 1536 && value.startsWith('foldreach:1:'));
     const raw = fields(json(from64(value.slice(12))));
     const [kind, data] = one(raw.route);

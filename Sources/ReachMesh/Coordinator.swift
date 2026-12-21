@@ -14,6 +14,7 @@ struct ManagedPair: Sendable {
 
 extension Mesh {
     private struct Command: Encodable {
+        let protocolVersion: String = "foldreach/1"
         let role: String
         let room: String
         var token: String?
@@ -23,6 +24,11 @@ extension Mesh {
         var viewerID: String?
         var platform: String?
 
+        enum CodingKeys: String, CodingKey {
+            case protocolVersion = "protocol"
+            case role, room, token, pair, managed, hostID, viewerID, platform
+        }
+
         static func online(_ role: String, _ registration: Registration, _ pair: ManagedPair?) -> Command {
             Command(role: role, room: registration.room, token: registration.proof,
                     managed: pair == nil ? nil : true, hostID: pair?.host, viewerID: pair?.viewer,
@@ -31,6 +37,7 @@ extension Mesh {
     }
 
     private struct Reply: Decodable {
+        let protocolVersion: String?
         let status: String
         let server: String?
         let host: Credential?
@@ -38,6 +45,11 @@ extension Mesh {
         let relayOnly: Bool?
         let managed: Bool?
         let access: Access?
+
+        enum CodingKeys: String, CodingKey {
+            case protocolVersion = "protocol"
+            case status, server, host, viewer, relayOnly, managed, access
+        }
 
         func requiredPolicy() throws -> Access {
             guard managed == true, let access else { throw ReachError.unauthorized }
@@ -63,7 +75,11 @@ extension Mesh {
     private static func exchange(_ command: Command, over wire: Wire) async throws -> Reply {
         try await within(.seconds(12)) {
             try await wire.write(JSONEncoder().encode(command))
-            return try JSONDecoder().decode(Reply.self, from: await wire.read())
+            let reply = try JSONDecoder().decode(Reply.self, from: await wire.read())
+            guard reply.protocolVersion == nil || reply.protocolVersion == "foldreach/1" else {
+                throw ReachError.invalid
+            }
+            return reply
         }
     }
 

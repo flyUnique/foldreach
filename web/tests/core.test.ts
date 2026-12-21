@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    Identity, Cipher, b64, from64, parseInvite, encodeInvite, validateRoute, message, validInput
+    Identity, Cipher, b64, from64, normalizeInvite, parseInvite, encodeInvite, validateRoute, message, validInput
 } from '../src/core/protocol';
 
 const route = { kind: 'lan' as const, address: '100.67.1.8' };
@@ -15,6 +15,8 @@ test('validates Swift invitations, private LAN, overlay and coordinator addresse
     const invite = { key:host.key, route, secret:b64(h.publicKey), expires:1100 };
     const value = encodeInvite(invite);
     assert.deepEqual(parseInvite(value, 1000), invite);
+    assert.deepEqual(parseInvite('  ' + value.slice(0, 40) + '\n' + value.slice(40) + '  ', 1000), invite);
+    assert.equal(normalizeInvite(' foldreach:1:\u200babc\n'), 'foldreach:1:abc');
     assert.throws(() => parseInvite(value, 1100));
     assert.throws(() => parseInvite(value, 120));
     assert.throws(() => parseInvite('foldreach:1:' + 'YQ=='.repeat(400)));

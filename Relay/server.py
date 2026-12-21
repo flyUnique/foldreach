@@ -25,6 +25,7 @@ def object_fields(pairs):
 
 
 async def send(writer, **fields):
+    fields["protocol"] = "foldreach/1"
     data = json.dumps(fields, separators=(",", ":")).encode()
     writer.write(len(data).to_bytes(4, "big") + data)
     await writer.drain()
@@ -36,6 +37,8 @@ async def registration(reader):
         raise ValueError()
     value = json.loads((await reader.readexactly(size)).decode("utf-8"), object_pairs_hook=object_fields)
     if not isinstance(value, dict):
+        raise ValueError()
+    if "protocol" in value and value["protocol"] != "foldreach/1":
         raise ValueError()
     return value
 
