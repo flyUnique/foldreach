@@ -352,7 +352,13 @@ python3 -m unittest scripts/qa/test_macos_rdp_retest.py
 
 macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <私有 IPv4> --connect --interactive`。正式包由 `scripts/package-macos.sh` 生成，脚本默认把 FreeRDP 原生 Cocoa 客户端内置到包内，无需用户另装客户端。脚本自动检测内置客户端、Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 `rdp://` URI，发送无凭据的 X.224 探测，再检查客户端是否建立到目标端口的传输连接。`--interactive` 还要求操作者确认已经看到 Windows 桌面。密码始终留在客户端认证流程中。
 
-- SwiftPM 的调试构建通过 127 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
+#### 局域网 Windows RDP 发现
+
+macOS 设备页新增「局域网 Windows」区域。工作台激活时自动扫描本机私有 IPv4 子网，点击「重新扫描」可再次执行，探测上限为 `/16`，每个候选仅发送一次固定 X.224 请求，不保存发现设备或凭据。有效响应会显示临时「Windows RDP」入口，点击后使用包内 `MacFreeRDP`，再由客户端完成账户和证书流程。
+
+本轮用 `10.5.100.102` 的隔离合成 RDP 端点验证了真实 `NWConnection` 扫描器。扫描器收到有效 X.224 响应后返回 `10.5.100.102:<ephemeral-port>`，随后复用 `macos-rdp-retest.py` 验证内置 FreeRDP 的 URI、TCP、X.224 和传输建立，均通过。SwiftPM 的 RDP 发现单元测试 3 项通过，macOS Debug 应用构建成功。测试环境没有真实 Windows 主机和账户，因此未把 Windows 桌面登录、NLA 或真实键鼠操作写成通过。网络隔离、防火墙丢弃连接或 `/17` 以上网段会使发现结果不完整。
+
+- SwiftPM 的调试构建通过 130 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。
 - 共享客户端通过 132 项 TypeScript 测试、桌面端 51 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信设备上操作。HarmonyOS 已在华为云调试 Mate X8 真机上完成官方签名 HAP 的安装和启动复测。
 - 仅中继的三条独立连接分别验证 AV1、H.264、VP8 的实际协商和解码。浏览器、Android 模拟器安装的 APK、移动 Chrome 中的微信网页客户端、鸿蒙桥接模拟均与 Swift 端经 TURN 互通。兼容性另行覆盖 PCM 回退。

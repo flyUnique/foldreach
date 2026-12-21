@@ -19,6 +19,11 @@ struct DevicesPanel: View {
     @State private var nearby: Set<Data>?
     @State private var online = [Data: Bool]()
     #if os(macOS)
+    @State private var rdpHosts = [RDPDiscoveredHost]()
+    @State private var rdpScanning = false
+    @State private var rdpScanNonce = 0
+    #endif
+    #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
     @Environment(\.scenePhase) private var phase
@@ -66,6 +71,38 @@ struct DevicesPanel: View {
                     }
                 }
             }
+            #if os(macOS)
+            if !compact {
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("局域网 Windows", systemImage: "network")
+                            .font(.headline)
+                        Spacer()
+                        Button(rdpScanning ? "扫描中…" : "重新扫描") { rdpScanNonce += 1 }
+                            .disabled(rdpScanning)
+                    }
+                    Text("扫描本机私有网段的 TCP 3389（最大覆盖 /16），仅识别返回 RDP X.224 响应的设备。不会保存设备或读取账户密码。")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if rdpHosts.isEmpty {
+                        Text(rdpScanning ? "正在查找 Windows RDP 设备…" : "未发现 Windows RDP 设备。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(rdpHosts) { host in
+                            HStack(spacing: 12) {
+                                Label("Windows RDP", systemImage: "desktopcomputer")
+                                Text("\(host.host):\(host.port)")
+                                    .font(.system(.callout, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("连接") { openWindowsRDP(host) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                        }
+                    }
+                }
+            }
+            #endif
             if devices.isEmpty && !candidates.isEmpty {
                 Button("没有匹配的设备，清除筛选") { query = ""; selectedGroup = "" }
             } else if devices.isEmpty {
@@ -193,6 +230,12 @@ struct DevicesPanel: View {
             await watchRemote(remote, identity: identity)
             await neighbors
         }
+        #if os(macOS)
+        .task(id: phase == .active ? rdpScanNonce : -1) {
+            guard phase == .active, !compact else { return }
+            await scanRDPHosts()
+        }
+        #endif
     }
 
     #if os(macOS)
@@ -268,6 +311,24 @@ struct DevicesPanel: View {
         if !MacNativeProtocols.openRDP(endpoint) {
             model.notice = "无法启动 Windows RDP，请检查内置组件或系统客户端。"
         }
+    }
+
+    private func openWindowsRDP(_ host: RDPDiscoveredHost) {
+        guard let endpoint = try? NativeRemoteEndpoint(kind: .rdp, host: host.host, port: host.port) else {
+            model.notice = "发现的 Windows 地址无效，已忽略。"
+            return
+        }
+        if !MacNativeProtocols.openRDP(endpoint) {
+            model.notice = "无法启动 Windows RDP，请检查内置组件或系统客户端。"
+        }
+    }
+
+    @MainActor
+    private func scanRDPHosts() async {
+        rdpScanning = true
+        let targets = NetworkAddresses.rdpScanTargets()
+        rdpHosts = await RDPDiscovery.scan(hosts: targets, concurrency: 256, timeout: .milliseconds(350))
+        rdpScanning = false
     }
     #endif
 }

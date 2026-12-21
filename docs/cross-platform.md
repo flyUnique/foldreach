@@ -60,6 +60,7 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - Linux 控制端按安装情况使用 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`。RDP 默认 `3389`，VNC 默认 `5900`。
 - macOS 控制端的「Apple 屏幕共享」使用系统 `vnc://地址:5900` 处理目标 Mac。
 - macOS 控制端连接 Windows 时优先使用 Foldreach 包内的 FreeRDP 原生 Cocoa 客户端。原生 SwiftUI 开发包和 Electron 桌面壳都支持这条入口。桌面壳可将 `MacFreeRDP.app` 放在 Electron `resources/mfreerdp.app`，或通过 `FOLDREACH_FREERDP_APP` 指定路径。开发包未携带该组件时，原生端会尝试 Launch Services 的 `rdp://` 处理器，桌面壳会检测 Microsoft Remote Desktop、Windows App、PATH 和常见 Homebrew 路径中的 `xfreerdp`、`xfreerdp3`，最后保留 `open rdp://` 的入口并在缺少处理器时提示。
+- macOS「已配对设备」页还会自动扫描本机私有 IPv4 子网的 TCP 3389，并只接受有效 RDP X.224 响应。发现的 Windows 主机会显示临时「Windows RDP」卡片，点击「连接」即可使用内置 FreeRDP 或系统处理器。该发现不建立 Foldreach 配对、不写入设备簿、不读取账户密码，默认覆盖最大 `/16` 网段。网络隔离、主机防火墙丢弃连接或本地网络权限会影响结果。需要扫描新上线的主机时点击「重新扫描」。
 - 目标端必须由管理员提前启用服务、账户和防火墙。Foldreach 不自动开启 RDP、VNC 或屏幕共享，也不会保存系统账户密码。
 - 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
 
