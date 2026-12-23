@@ -2,7 +2,7 @@ Foldreach 0.5.2  ·  Windows 与 Linux
 
 启动
   Windows 可用匹配架构的 MSI 安装，或解压完整 ZIP，双击 Foldreach.exe。保留同目录中的运行库和 resources。
-  Ubuntu 推荐安装与处理器匹配的 deb 包，在应用菜单打开 Foldreach。
+  Ubuntu 推荐安装与处理器匹配的 deb 包，在应用菜单打开 Foldreach。安装包会注册 `foldreach://` 链接，例如 `xdg-open foldreach://app/index.html` 可直接启动工作台。
   便携包解压后以普通用户运行 ./Foldreach/foldreach。系统若限制 Chromium 沙箱，请安装 deb 包。
   当前是本地测试构建。仅在你拥有或获准使用的设备和可信网络内试用。
 

@@ -19,9 +19,10 @@ struct DevicesPanel: View {
     @State private var nearby: Set<Data>?
     @State private var online = [Data: Bool]()
     #if os(macOS)
-    @State private var rdpHosts = [RDPDiscoveredHost]()
-    @State private var rdpScanning = false
-    @State private var rdpScanNonce = 0
+    @State private var lanDevices = [LANDiscoveredDevice]()
+    @State private var lanScanning = false
+    @State private var lanScanRequest = 0
+    @State private var lanAddress = ""
     #endif
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -74,33 +75,7 @@ struct DevicesPanel: View {
             #if os(macOS)
             if !compact {
                 Divider()
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Label("局域网 Windows", systemImage: "network")
-                            .font(.headline)
-                        Spacer()
-                        Button(rdpScanning ? "扫描中…" : "重新扫描") { rdpScanNonce += 1 }
-                            .disabled(rdpScanning)
-                    }
-                    Text("扫描本机私有网段的 TCP 3389（最大覆盖 /16），仅识别返回 RDP X.224 响应的设备。不会保存设备或读取账户密码。")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if rdpHosts.isEmpty {
-                        Text(rdpScanning ? "正在查找 Windows RDP 设备…" : "未发现 Windows RDP 设备。")
-                            .font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(rdpHosts) { host in
-                            HStack(spacing: 12) {
-                                Label("Windows RDP", systemImage: "desktopcomputer")
-                                Text("\(host.host):\(host.port)")
-                                    .font(.system(.callout, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Button("连接") { openWindowsRDP(host) }
-                                    .buttonStyle(.borderedProminent)
-                            }
-                        }
-                    }
-                }
+                lanDiscoverySection
             }
             #endif
             if devices.isEmpty && !candidates.isEmpty {
@@ -108,6 +83,8 @@ struct DevicesPanel: View {
             } else if devices.isEmpty {
                 ContentUnavailableView("还没有已配对设备", systemImage: "laptopcomputer.and.iphone",
                                        description: Text("首次连接成功后，设备会显示在这里。"))
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 34)
             }
             ForEach(devices, id: \.key) { peer in
                 Divider()
@@ -199,6 +176,12 @@ struct DevicesPanel: View {
                     }
                 }
             }
+            #if os(macOS)
+            if !compact && !model.nativeHosts.isEmpty {
+                Divider()
+                nativeHostsSection
+            }
+            #endif
             if !compact && devices.contains(where: { $0.route != nil }) {
                 Text("在线状态仅作提示。主机若只允许查看，点击「控制」也只能看到画面。")
                     .foregroundStyle(.secondary).font(.callout)
@@ -231,14 +214,131 @@ struct DevicesPanel: View {
             await neighbors
         }
         #if os(macOS)
-        .task(id: phase == .active ? rdpScanNonce : -1) {
-            guard phase == .active, !compact else { return }
-            await scanRDPHosts()
+        .task(id: phase == .active ? lanScanRequest : -1) {
+            guard phase == .active, !compact, lanScanRequest > 0 else { return }
+            await scanLANDevices()
         }
         #endif
     }
 
     #if os(macOS)
+    @ViewBuilder
+    private var lanDiscoverySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "network")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.reach.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("局域网设备")
+                        .font(.headline)
+                    Text(lanDevices.isEmpty ? "查找同一网络中的 Foldreach、Windows 和 VNC 设备" : "发现了 \(lanDevices.count) 台可识别设备")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                Button {
+                    lanScanRequest += 1
+                } label: {
+                    Label(lanScanning ? "扫描中" : (lanDevices.isEmpty ? "扫描局域网" : "重新扫描"),
+                          systemImage: lanScanning ? "progress.indicator" : "magnifyingglass")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.reach)
+                .controlSize(.regular)
+                .disabled(lanScanning)
+            }
+
+            Text("识别 Foldreach、Windows RDP 和 VNC 服务。扫描不会保存账户密码，成功打开系统客户端后会记录主机。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                TextField("指定私有地址，例如 10.77.9.151", text: $lanAddress)
+                    .textFieldStyle(.roundedBorder)
+                    .textContentType(.URL)
+                    .autocorrectionDisabled()
+                Button("扫描地址") {
+                    scanSpecifiedAddress()
+                }
+                .buttonStyle(.bordered)
+                .tint(.reach)
+                .disabled(lanScanning)
+            }
+            Text("跨网段扫描只探测你输入的私有 IPv4 地址。成功打开系统客户端后，主机会保存在本机。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if lanScanning {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在查找局域网设备…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.canvas.opacity(0.72), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            } else if lanDevices.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color.reach)
+                    Text(lanScanRequest == 0 ? "点击「扫描局域网」开始查找" : "没有发现可识别设备")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.canvas.opacity(0.72), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(lanDevices.enumerated()), id: \.element.id) { index, device in
+                        HStack(spacing: 12) {
+                            Image(systemName: discoveryIcon(for: device))
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Color.reach)
+                                .frame(width: 32, height: 32)
+                                .background(Color.reach.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(discoveryTitle(for: device))
+                                    .font(.subheadline.weight(.medium))
+                                Text(discoverySubtitle(for: device))
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if device.kind == .foldreach {
+                                Text(foldreachStatus(for: device))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(foldreachIsPaired(device) ? Color.teal : Color.orange)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background((foldreachIsPaired(device) ? Color.teal : Color.orange).opacity(0.10),
+                                                in: Capsule())
+                            } else {
+                                Button("连接") { openDiscoveredDevice(device) }
+                                    .buttonStyle(.bordered)
+                                    .tint(.reach)
+                            }
+                        }
+                        .padding(.vertical, 7)
+                        if index < lanDevices.count - 1 {
+                            Divider().padding(.leading, 44)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .background(Color.canvas.opacity(0.72), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+        }
+        .padding(16)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.reach.opacity(0.12), lineWidth: 1))
+    }
+
     private func status(for key: Data) -> String {
         if model.paused { return "已暂停" }
         if model.ready.contains(key) {
@@ -292,14 +392,11 @@ struct DevicesPanel: View {
     #if os(macOS)
     private func openScreenSharing(_ route: Route) {
         guard case .lan(let address) = route,
-              let endpoint = try? NativeRemoteEndpoint(kind: .screenSharing, host: address),
-              let url = URL(string: endpoint.vncURI) else {
+              let endpoint = try? NativeRemoteEndpoint(kind: .screenSharing, host: address) else {
             model.notice = "Apple 屏幕共享只支持局域网地址。"
             return
         }
-        if !NSWorkspace.shared.open(url) {
-            model.notice = "无法打开 Apple 屏幕共享，请检查系统共享设置。"
-        }
+        openNativeEndpoint(endpoint)
     }
 
     private func openWindowsRDP(_ route: Route) {
@@ -308,27 +405,154 @@ struct DevicesPanel: View {
             model.notice = "Windows RDP 只支持局域网地址。"
             return
         }
-        if !MacNativeProtocols.openRDP(endpoint) {
-            model.notice = "无法启动 Windows RDP，请检查内置组件或系统客户端。"
+        openNativeEndpoint(endpoint)
+    }
+
+    private func openDiscoveredDevice(_ device: LANDiscoveredDevice) {
+        guard let host = device.host, let port = device.port else { return }
+        switch device.kind {
+        case .rdp:
+            guard let endpoint = try? NativeRemoteEndpoint(kind: .rdp, host: host, port: port) else {
+                model.notice = "发现的 Windows 地址无效，已忽略。"
+                return
+            }
+            openNativeEndpoint(endpoint)
+        case .vnc:
+            guard let endpoint = try? NativeRemoteEndpoint(kind: .vnc, host: host, port: port) else {
+                model.notice = "发现的 VNC 地址无效，已忽略。"
+                return
+            }
+            openNativeEndpoint(endpoint)
+        case .foldreach:
+            break
         }
     }
 
-    private func openWindowsRDP(_ host: RDPDiscoveredHost) {
-        guard let endpoint = try? NativeRemoteEndpoint(kind: .rdp, host: host.host, port: host.port) else {
-            model.notice = "发现的 Windows 地址无效，已忽略。"
+    @ViewBuilder
+    private var nativeHostsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Heading(symbol: "clock.arrow.circlepath", title: "已连接主机",
+                    detail: "系统协议连接保存在本机，不会创建 Foldreach 配对授权。")
+            ForEach(model.nativeHosts) { host in
+                HStack(spacing: 12) {
+                    Image(systemName: nativeHostIcon(host.endpoint.kind))
+                        .foregroundStyle(Color.reach)
+                        .frame(width: 30, height: 30)
+                        .background(Color.reach.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(nativeHostTitle(host.endpoint.kind)).font(.subheadline.weight(.medium))
+                        Text("\(host.endpoint.host):\(host.endpoint.port)")
+                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        Text("最近连接：\(host.lastConnected, format: .dateTime.year().month().day().hour().minute())")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("连接") { openNativeEndpoint(host.endpoint) }
+                        .buttonStyle(.bordered).tint(.reach)
+                    Button(role: .destructive) {
+                        Task { _ = await model.removeNativeHost(host) }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("移除主机 \(host.endpoint.host)")
+                }
+                if host.id != model.nativeHosts.last?.id { Divider() }
+            }
+        }
+    }
+
+    private func nativeHostIcon(_ kind: NativeRemoteEndpoint.Kind) -> String {
+        switch kind {
+        case .rdp: "desktopcomputer"
+        case .vnc, .screenSharing: "rectangle.inset.filled.and.person.filled"
+        }
+    }
+
+    private func nativeHostTitle(_ kind: NativeRemoteEndpoint.Kind) -> String {
+        switch kind {
+        case .rdp: "Windows RDP"
+        case .vnc: "VNC 屏幕共享"
+        case .screenSharing: "Apple 屏幕共享"
+        }
+    }
+
+    private func openNativeEndpoint(_ endpoint: NativeRemoteEndpoint) {
+        let opened: Bool
+        switch endpoint.kind {
+        case .rdp:
+            opened = MacNativeProtocols.openRDP(endpoint)
+        case .vnc, .screenSharing:
+            opened = URL(string: endpoint.vncURI).map(NSWorkspace.shared.open) ?? false
+        }
+        guard opened else {
+            model.notice = switch endpoint.kind {
+            case .rdp: "无法启动 Windows RDP，请检查内置组件或系统客户端。"
+            case .vnc: "无法打开 VNC，请检查系统屏幕共享设置。"
+            case .screenSharing: "无法打开 Apple 屏幕共享，请检查系统共享设置。"
+            }
             return
         }
-        if !MacNativeProtocols.openRDP(endpoint) {
-            model.notice = "无法启动 Windows RDP，请检查内置组件或系统客户端。"
+        Task {
+            if !(await model.rememberNativeHost(endpoint)) {
+                model.notice = "系统客户端已打开，但主机记录未能保存。请检查本机存储。"
+            }
         }
+    }
+
+    private func discoveryIcon(for device: LANDiscoveredDevice) -> String {
+        switch device.kind {
+        case .foldreach: "point.3.connected.trianglepath.dotted"
+        case .rdp: "desktopcomputer"
+        case .vnc: "rectangle.inset.filled.and.person.filled"
+        }
+    }
+
+    private func discoveryTitle(for device: LANDiscoveredDevice) -> String {
+        switch device.kind {
+        case .foldreach: "Foldreach"
+        case .rdp: "Windows RDP"
+        case .vnc: "VNC 屏幕共享"
+        }
+    }
+
+    private func discoverySubtitle(for device: LANDiscoveredDevice) -> String {
+        if let host = device.host, let port = device.port { return "\(host):\(port)" }
+        return "设备 \(String(device.identifier.prefix(10)))"
+    }
+
+    private func foldreachIsPaired(_ device: LANDiscoveredDevice) -> Bool {
+        guard device.kind == .foldreach else { return false }
+        return model.peers.contains { peer in
+            String(Identity.fingerprint(peer.key).prefix(24)).uppercased() == device.identifier
+        }
+    }
+
+    private func foldreachStatus(for device: LANDiscoveredDevice) -> String {
+        foldreachIsPaired(device) ? "已配对" : "待配对"
     }
 
     @MainActor
-    private func scanRDPHosts() async {
-        rdpScanning = true
-        let targets = NetworkAddresses.rdpScanTargets()
-        rdpHosts = await RDPDiscovery.scan(hosts: targets, concurrency: 256, timeout: .milliseconds(350))
-        rdpScanning = false
+    private func scanLANDevices() async {
+        await scanLANDevices(hosts: nil)
+    }
+
+    private func scanSpecifiedAddress() {
+        guard let address = NetworkAddresses.scanAddress(lanAddress) else {
+            model.notice = "请输入有效的私有 IPv4 地址。"
+            return
+        }
+        lanAddress = address
+        Task { await scanLANDevices(hosts: [address]) }
+    }
+
+    @MainActor
+    private func scanLANDevices(hosts: [String]?) async {
+        lanScanning = true
+        lanDevices = []
+        defer { lanScanning = false }
+        let targets = hosts ?? NetworkAddresses.lanScanTargets()
+        lanDevices = await LANDiscovery.scan(hosts: targets, concurrency: 256, timeout: .milliseconds(350))
     }
     #endif
 }

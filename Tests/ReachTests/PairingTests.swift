@@ -71,12 +71,14 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(loaded.peers == [peer])
     try await restarted.remove(peer.key)
     #expect(try await store.load().peers.isEmpty)
-    let file = try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+    let file = folder.appending(path: "devices.db")
     let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
     #expect(attributes[.posixPermissions] as? Int == 0o600)
     try Data([42]).write(to: file)
     await #expect(throws: (any Error).self) { try await store.load() }
-    #expect(try Data(contentsOf: file) == Data([42]))
+    let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    let preserved = try #require(contents.first(where: { $0.lastPathComponent.hasPrefix("devices-corrupt-") }))
+    #expect(try Data(contentsOf: preserved) == Data([42]))
 }
 
 @Test func knownOnlyWindowRejectsFreshPairing() {

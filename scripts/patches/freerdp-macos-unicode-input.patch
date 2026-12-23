@@ -1,0 +1,914 @@
+diff --git a/client/Mac/Clipboard.m b/client/Mac/Clipboard.m
+index 737a4df..b598eff 100644
+--- a/client/Mac/Clipboard.m
++++ b/client/Mac/Clipboard.m
+@@ -21,11 +21,21 @@
+ #import "Clipboard.h"
+ #import "MRDPView.h"
+ 
++static NSString *mac_normalize_clipboard_text(NSString *text)
++{
++	if (!text)
++		return nil;
++	NSString *lfText = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
++	return [lfText stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
++}
++
+ int mac_cliprdr_send_client_format_list(CliprdrClientContext *cliprdr)
+ {
+ 	UINT32 formatId;
+-	UINT32 numFormats;
+-	UINT32 *pFormatIds;
++	UINT32 sourceNumFormats;
++	UINT32 *sourceFormatIds;
++	UINT32 numFormats = 0;
++	UINT32 *pFormatIds = nullptr;
+ 	const char *formatName;
+ 	CLIPRDR_FORMAT *formats;
+ 	CLIPRDR_FORMAT_LIST formatList = WINPR_C_ARRAY_INIT;
+@@ -34,24 +44,67 @@ int mac_cliprdr_send_client_format_list(CliprdrClientContext *cliprdr)
+ 	mfContext *mfc = (mfContext *)cliprdr->custom;
+ 	WINPR_ASSERT(mfc);
+ 
+-	pFormatIds = nullptr;
+-	numFormats = ClipboardGetFormatIds(mfc->clipboard, &pFormatIds);
++	sourceFormatIds = nullptr;
++	sourceNumFormats = ClipboardGetFormatIds(mfc->clipboard, &sourceFormatIds);
++
++	/* GNOME Remote Desktop requests CF_UNICODETEXT and then serializes it as
++	 * literal \\uXXXX text. Publish only the raw UTF-8 MIME format for the text
++	 * path so the peer cannot select the escaped synthesizer. */
++	const UINT32 utf8Format = ClipboardRegisterFormat(mfc->clipboard, "UTF8_STRING");
++	UINT32 utf8Size = 0;
++	BYTE *utf8Data = (BYTE *)ClipboardGetData(mfc->clipboard, utf8Format, &utf8Size);
++	const BOOL hasUtf8Text = (utf8Data != nullptr) && (utf8Size > 0);
++	free(utf8Data);
++	if (hasUtf8Text)
++		numFormats++;
++
++	for (UINT32 index = 0; index < sourceNumFormats; index++)
++	{
++		formatId = sourceFormatIds[index];
++		if ((formatId == CF_TEXT) || (formatId == CF_OEMTEXT) ||
++		    (formatId == CF_UNICODETEXT) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "text/plain")) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "text/plain;charset=utf-8")) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "UTF8_STRING")))
++			continue;
++		numFormats++;
++	}
++
++	if (numFormats == 0)
++	{
++		free(sourceFormatIds);
++		return 1;
++	}
+ 
+ 	formats = (CLIPRDR_FORMAT *)calloc(numFormats, sizeof(CLIPRDR_FORMAT));
+ 
+ 	if (!formats)
+ 		return -1;
+ 
+-	for (UINT32 index = 0; index < numFormats; index++)
++	if (hasUtf8Text)
+ 	{
+-		formatId = pFormatIds[index];
+-		formatName = ClipboardGetFormatName(mfc->clipboard, formatId);
++		formats[0].formatId = utf8Format;
++		formats[0].formatName = _strdup("UTF8_STRING");
++	}
+ 
+-		formats[index].formatId = formatId;
+-		formats[index].formatName = nullptr;
++	UINT32 outputIndex = hasUtf8Text ? 1 : 0;
++	for (UINT32 index = 0; index < sourceNumFormats; index++)
++	{
++		formatId = sourceFormatIds[index];
++		if ((formatId == CF_TEXT) || (formatId == CF_OEMTEXT) ||
++		    (formatId == CF_UNICODETEXT) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "text/plain")) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "text/plain;charset=utf-8")) ||
++		    (formatId == ClipboardGetFormatId(mfc->clipboard, "UTF8_STRING")))
++			continue;
++
++		formatName = ClipboardGetFormatName(mfc->clipboard, formatId);
++		formats[outputIndex].formatId = formatId;
++		formats[outputIndex].formatName = nullptr;
+ 
+ 		if ((formatId > CF_MAX) && formatName)
+-			formats[index].formatName = _strdup(formatName);
++			formats[outputIndex].formatName = _strdup(formatName);
++		outputIndex++;
+ 	}
+ 
+ 	formatList.common.msgFlags = 0;
+@@ -66,7 +119,7 @@ int mac_cliprdr_send_client_format_list(CliprdrClientContext *cliprdr)
+ 		free(formats[index].formatName);
+ 	}
+ 
+-	free(pFormatIds);
++	free(sourceFormatIds);
+ 	free(formats);
+ 
+ 	return 1;
+@@ -227,12 +280,12 @@ static UINT mac_cliprdr_server_format_list(CliprdrClientContext *cliprdr,
+ 		else if (format->formatId == CF_OEMTEXT)
+ 		{
+ 			if (formatId == 0)
+-				formatId == CF_OEMTEXT;
++				formatId = CF_OEMTEXT;
+ 		}
+ 		else if (format->formatId == CF_TEXT)
+ 		{
+ 			if (formatId == 0)
+-				formatId == CF_TEXT;
++				formatId = CF_TEXT;
+ 		}
+ 	}
+ 
+@@ -336,7 +389,10 @@ mac_cliprdr_server_format_data_response(CliprdrClientContext *cliprdr,
+ 	if (formatDataResponse->common.msgFlags & CB_RESPONSE_FAIL)
+ 	{
+ 		(void)SetEvent(mfc->clipboardRequestEvent);
+-		return ERROR_INTERNAL_ERROR;
++		/* A peer may advertise a format and then decline the data request.
++		 * This is a recoverable clipboard event and must not tear down the RDP
++		 * session or the input/display channels. */
++		return CHANNEL_RC_OK;
+ 	}
+ 
+ 	for (UINT32 index = 0; index < mfc->numServerFormats; index++)
+@@ -348,7 +404,7 @@ mac_cliprdr_server_format_data_response(CliprdrClientContext *cliprdr,
+ 	if (!format)
+ 	{
+ 		(void)SetEvent(mfc->clipboardRequestEvent);
+-		return ERROR_INTERNAL_ERROR;
++		return CHANNEL_RC_OK;
+ 	}
+ 
+ 	const UINT32 formatId = format->formatId;
+@@ -364,6 +420,11 @@ mac_cliprdr_server_format_data_response(CliprdrClientContext *cliprdr,
+ 
+ 		UINT32 dstSize = 0;
+ 		char *data = ClipboardGetData(mfc->clipboard, utf8, &dstSize);
++		if (!data || dstSize == 0)
++		{
++			free(data);
++			return CHANNEL_RC_OK;
++		}
+ 
+ 		dstSize = strnlen(data, dstSize); /* we need the size without the null terminator */
+ 
+@@ -371,10 +432,20 @@ mac_cliprdr_server_format_data_response(CliprdrClientContext *cliprdr,
+ 		                                         length:dstSize
+ 		                                       encoding:NSUTF8StringEncoding];
+ 		free(data);
+-
+-		NSArray *types = [[NSArray alloc] initWithObjects:NSPasteboardTypeString, nil];
+-		[view->pasteboard_wr declareTypes:types owner:view];
+-		[view->pasteboard_wr setString:str forType:NSPasteboardTypeString];
++		if (!str)
++			return CHANNEL_RC_OK;
++
++		NSString *normalized = mac_normalize_clipboard_text(str);
++		NSString *pasteboardText = [normalized copy];
++		dispatch_async(dispatch_get_main_queue(), ^{
++			NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
++			NSArray *types = [NSArray arrayWithObject:NSPasteboardTypeString];
++			[pasteboard declareTypes:types owner:view];
++			[pasteboard setString:pasteboardText forType:NSPasteboardTypeString];
++			view->pasteboard_changecount = (int)[pasteboard changeCount];
++		});
++		[pasteboardText release];
++		[str release];
+ 	}
+ 
+ 	return CHANNEL_RC_OK;
+diff --git a/client/Mac/MRDPView.h b/client/Mac/MRDPView.h
+index d7d978f..eb4fd0a 100644
+--- a/client/Mac/MRDPView.h
++++ b/client/Mac/MRDPView.h
+@@ -28,7 +28,7 @@
+ 
+ #import <CoreGraphics/CoreGraphics.h>
+ 
+-@interface MRDPView : NSView
++@interface MRDPView : NSView <NSTextInputClient>
+ {
+ 	mfContext *mfc;
+ 	NSBitmapImageRep *bmiRep;
+@@ -57,6 +57,10 @@
+ 	int pasteboard_changecount;
+ 	int pasteboard_format;
+ 	int is_connected;
++	NSEvent *pendingKeyEvent;
++	NSString *markedText;
++	NSRange markedTextSelectedRange;
++	BOOL textInputHandledKey;
+ }
+ 
+ - (int)rdpStart:(rdpContext *)rdp_context;
+diff --git a/client/Mac/MRDPView.m b/client/Mac/MRDPView.m
+index 8f616b0..afa4653 100644
+--- a/client/Mac/MRDPView.m
++++ b/client/Mac/MRDPView.m
+@@ -68,6 +68,282 @@ static DWORD WINAPI mac_client_thread(void *param);
+ static void windows_to_apple_cords(MRDPView *view, NSRect *r);
+ static CGContextRef mac_create_bitmap_context(rdpContext *context);
+ 
++static BOOL mac_unicode_input_supported(freerdp *rdp_instance)
++{
++	return rdp_instance && rdp_instance->context && rdp_instance->context->settings &&
++	       freerdp_settings_get_bool(rdp_instance->context->settings, FreeRDP_UnicodeInput);
++}
++
++static BOOL mac_send_remote_control_shortcut(rdpInput *input, BYTE scancode)
++{
++	if (!input)
++		return FALSE;
++	if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, RDP_SCANCODE_LCONTROL))
++		return FALSE;
++	if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, scancode))
++		return FALSE;
++	if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, scancode))
++		return FALSE;
++	return freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, RDP_SCANCODE_LCONTROL);
++}
++
++static BOOL mac_send_ascii_key(rdpInput *input, unichar value)
++{
++	static const BYTE letterScancodes[] = {
++		0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
++		0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C
++	};
++	BYTE scancode = 0;
++	BOOL shift = FALSE;
++
++	if ((value >= 'a') && (value <= 'z'))
++		scancode = letterScancodes[value - 'a'];
++	else if ((value >= 'A') && (value <= 'Z'))
++	{
++		scancode = letterScancodes[value - 'A'];
++		shift = TRUE;
++	}
++	else if ((value >= '1') && (value <= '9'))
++		scancode = (BYTE)(0x02 + (value - '1'));
++	else if (value == '0')
++		scancode = 0x0B;
++	else
++	{
++		switch (value)
++		{
++			case ' ': scancode = 0x39; break;
++			case '\t': scancode = 0x0F; break;
++			case '\n': scancode = 0x1C; break;
++			case '\b': scancode = 0x0E; break;
++			case '-': scancode = 0x0C; break;
++			case '_': scancode = 0x0C; shift = TRUE; break;
++			case '=': scancode = 0x0D; break;
++			case '+': scancode = 0x0D; shift = TRUE; break;
++			case '[': scancode = 0x1A; break;
++			case '{': scancode = 0x1A; shift = TRUE; break;
++			case ']': scancode = 0x1B; break;
++			case '}': scancode = 0x1B; shift = TRUE; break;
++			case '\\': scancode = 0x2B; break;
++			case '|': scancode = 0x2B; shift = TRUE; break;
++			case ';': scancode = 0x27; break;
++			case ':': scancode = 0x27; shift = TRUE; break;
++			case '\'': scancode = 0x28; break;
++			case '"': scancode = 0x28; shift = TRUE; break;
++			case ',': scancode = 0x33; break;
++			case '<': scancode = 0x33; shift = TRUE; break;
++			case '.': scancode = 0x34; break;
++			case '>': scancode = 0x34; shift = TRUE; break;
++			case '/': scancode = 0x35; break;
++			case '?': scancode = 0x35; shift = TRUE; break;
++			case '`': scancode = 0x29; break;
++			case '~': scancode = 0x29; shift = TRUE; break;
++			case '!': scancode = 0x02; shift = TRUE; break;
++			case '@': scancode = 0x03; shift = TRUE; break;
++			case '#': scancode = 0x04; shift = TRUE; break;
++			case '$': scancode = 0x05; shift = TRUE; break;
++			case '%': scancode = 0x06; shift = TRUE; break;
++			case '^': scancode = 0x07; shift = TRUE; break;
++			case '&': scancode = 0x08; shift = TRUE; break;
++			case '*': scancode = 0x09; shift = TRUE; break;
++			case '(': scancode = 0x0A; shift = TRUE; break;
++			case ')': scancode = 0x0B; shift = TRUE; break;
++			default: return FALSE;
++		}
++	}
++
++	if (shift && !freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, RDP_SCANCODE_LSHIFT))
++		return FALSE;
++	if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, scancode))
++		return FALSE;
++	if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, scancode))
++		return FALSE;
++	if (shift && !freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, RDP_SCANCODE_LSHIFT))
++		return FALSE;
++	return TRUE;
++}
++
++static BOOL mac_send_linux_unicode_compose(rdpInput *input, NSString *text)
++{
++	if (!input || !text)
++		return FALSE;
++
++	static const char hexDigits[] = "0123456789abcdef";
++	for (NSUInteger index = 0; index < [text length]; index++)
++	{
++		uint32_t codepoint = [text characterAtIndex:index];
++		if ((codepoint >= 0xD800) && (codepoint <= 0xDBFF) && (index + 1 < [text length]))
++		{
++			const uint32_t low = [text characterAtIndex:index + 1];
++			if ((low >= 0xDC00) && (low <= 0xDFFF))
++			{
++				codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
++				index++;
++			}
++		}
++
++		if (codepoint < 0x80)
++		{
++			if (!mac_send_ascii_key(input, (unichar)codepoint))
++				return FALSE;
++			continue;
++		}
++
++		if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, RDP_SCANCODE_LCONTROL) ||
++		    !freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, RDP_SCANCODE_LSHIFT) ||
++		    !freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, 0x16) ||
++		    !freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, 0x16) ||
++		    !freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, RDP_SCANCODE_LSHIFT) ||
++		    !freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, RDP_SCANCODE_LCONTROL))
++			return FALSE;
++
++		char digits[8];
++		NSUInteger digitCount = 0;
++		uint32_t value = codepoint;
++		do
++		{
++			digits[digitCount++] = hexDigits[value & 0x0F];
++			value >>= 4;
++		} while (value != 0);
++		while (digitCount > 0)
++		{
++			if (!mac_send_ascii_key(input, (unichar)digits[--digitCount]))
++				return FALSE;
++		}
++		if (!mac_send_ascii_key(input, '\n'))
++			return FALSE;
++	}
++	return TRUE;
++}
++
++static int mac_hex_digit(unichar value)
++{
++	if ((value >= '0') && (value <= '9'))
++		return value - '0';
++	if ((value >= 'a') && (value <= 'f'))
++		return value - 'a' + 10;
++	if ((value >= 'A') && (value <= 'F'))
++		return value - 'A' + 10;
++	return -1;
++}
++
++static NSString *mac_decode_unicode_escapes(NSString *text)
++{
++	const NSUInteger length = [text length];
++	NSUInteger escapeCount = 0;
++	NSUInteger nonAsciiCount = 0;
++
++	for (NSUInteger index = 0; index < length; index++)
++	{
++		const unichar value = [text characterAtIndex:index];
++		if (value > 0x7F)
++			nonAsciiCount++;
++		if ((value == '\\') && (index + 5 < length) &&
++		    ([text characterAtIndex:index + 1] == 'u'))
++		{
++			BOOL valid = YES;
++			for (NSUInteger digit = 2; digit < 6; digit++)
++			{
++				if (mac_hex_digit([text characterAtIndex:index + digit]) < 0)
++				{
++					valid = NO;
++					break;
++				}
++			}
++			if (valid)
++			{
++				escapeCount++;
++				index += 5;
++			}
++		}
++	}
++
++	/* A web clipboard producer can expose JSON-escaped Unicode as an ASCII
++	 * plain-text value. Decode that representation only when it is clearly an
++	 * escaped text run. Literal code such as one isolated `\\u1234` remains
++	 * unchanged. */
++	if ((escapeCount < 2) || (nonAsciiCount > 0))
++		return text;
++
++	NSMutableString *decoded = [NSMutableString stringWithCapacity:length];
++	for (NSUInteger index = 0; index < length; index++)
++	{
++		const unichar value = [text characterAtIndex:index];
++		if ((value != '\\') || (index + 5 >= length) ||
++		    ([text characterAtIndex:index + 1] != 'u'))
++		{
++			[decoded appendFormat:@"%C", value];
++			continue;
++		}
++
++		uint16_t codeUnit = 0;
++		BOOL valid = YES;
++		for (NSUInteger digit = 2; digit < 6; digit++)
++		{
++			const int hex = mac_hex_digit([text characterAtIndex:index + digit]);
++			if (hex < 0)
++			{
++				valid = NO;
++				break;
++			}
++			codeUnit = (uint16_t)((codeUnit << 4) | (uint16_t)hex);
++		}
++		if (!valid)
++		{
++			[decoded appendFormat:@"%C", value];
++			continue;
++		}
++
++		[decoded appendFormat:@"%C", (unichar)codeUnit];
++		index += 5;
++	}
++	return decoded;
++}
++
++static NSString *mac_normalize_clipboard_text(NSString *text)
++{
++	if (!text)
++		return nil;
++	NSString *lfText = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
++	NSString *normalized = [lfText stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
++	return mac_decode_unicode_escapes(normalized);
++}
++
++static BOOL mac_set_clipboard_text(mfContext *mfc, NSString *text)
++{
++	if (!mfc || !mfc->clipboard || !text)
++		return FALSE;
++
++	NSString *normalized = mac_normalize_clipboard_text(text);
++	const char *utf8 = [normalized UTF8String];
++	if (!utf8)
++		return FALSE;
++
++	const UINT32 utf8Length = (UINT32)[normalized lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
++	const UINT32 utf8Format = ClipboardRegisterFormat(mfc->clipboard, "text/plain;charset=utf-8");
++	const UINT32 plainFormat = ClipboardRegisterFormat(mfc->clipboard, "text/plain");
++
++	/* Advertise the standard RDP Unicode format as well. FreeRDP's clipboard
++	 * synthesizer converts the UTF-8 custom format for Unix peers, while
++	 * Windows peers can request CF_UNICODETEXT directly. */
++	NSString *windowsText = [normalized stringByReplacingOccurrencesOfString:@"\n" withString:@"\r\n"];
++	NSData *utf16 = [windowsText dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
++	if (!utf16)
++		return TRUE;
++	NSMutableData *unicodeData = [NSMutableData dataWithData:utf16];
++	const uint16_t terminator = 0;
++	[unicodeData appendBytes:&terminator length:sizeof(terminator)];
++	if (!ClipboardSetData(mfc->clipboard, CF_UNICODETEXT, [unicodeData bytes],
++	                      (UINT32)[unicodeData length]))
++		return FALSE;
++	(void)ClipboardSetData(mfc->clipboard, plainFormat, utf8, utf8Length + 1);
++	/* Keep the UTF-8 format as the active source. FreeRDP's non-Windows
++	 * CF_TEXT synthesizer intentionally emits ASCII \\u escapes, so making
++	 * CF_UNICODETEXT the active source corrupts Chinese paste on Unix peers. */
++	if (!ClipboardSetData(mfc->clipboard, utf8Format, utf8, utf8Length + 1))
++		return FALSE;
++	return TRUE;
++}
++
+ @implementation MRDPView
+ 
+ @synthesize is_connected;
+@@ -148,6 +424,10 @@ DWORD WINAPI mac_client_thread(void *param)
+ 		}
+ 
+ 		[view setIs_connected:1];
++		/* The initial resume can run before freerdp_connect finishes and
++		 * returns while is_connected is still false. Start the clipboard
++		 * polling and tracking resources again once the session is active. */
++		[view resume];
+ 		nCount = 0;
+ 		events[nCount++] = mfc->stopEvent;
+ 
+@@ -232,6 +512,7 @@ DWORD WINAPI mac_client_thread(void *param)
+ {
+ 	if (!initialized)
+ 	{
++		markedTextSelectedRange = NSMakeRange(NSNotFound, 0);
+ 		cursors = [[NSMutableArray alloc] initWithCapacity:10];
+ 		// setup a mouse tracking area
+ 		NSTrackingArea *trackingArea = [[NSTrackingArea alloc]
+@@ -266,6 +547,18 @@ DWORD WINAPI mac_client_thread(void *param)
+ 	return YES;
+ }
+ 
++- (void)viewDidMoveToWindow
++{
++	[super viewDidMoveToWindow];
++
++	/* MRDPView is a custom drawing surface. AppKit does not always promote it
++	 * to first responder when the remote greeter is focused, which drops
++	 * keyboard events before keyDown: can forward them to RDP. Claim focus as
++	 * soon as the view is attached and again on the first pointer interaction. */
++	if ([self window] && [[self window] firstResponder] != self)
++		[[self window] makeFirstResponder:self];
++}
++
+ - (void)mouseMoved:(NSEvent *)event
+ {
+ 	[super mouseMoved:event];
+@@ -281,6 +574,8 @@ DWORD WINAPI mac_client_thread(void *param)
+ 
+ - (void)mouseDown:(NSEvent *)event
+ {
++	if ([self window] && [[self window] firstResponder] != self)
++		[[self window] makeFirstResponder:self];
+ 	[super mouseDown:event];
+ 
+ 	if (!self.is_connected)
+@@ -499,23 +794,89 @@ static DWORD fixKeyCode(DWORD keyCode, unichar keyChar, enum APPLE_KEYBOARD_TYPE
+ }
+ 
+ - (void)keyDown:(NSEvent *)event
++{
++	if (!is_connected)
++		return;
++	/* The pasteboard timer is intentionally periodic, but a paste shortcut can
++	 * arrive before its next tick. Synchronize immediately so the remote peer
++	 * requests the current clipboard value instead of the previous one. */
++	const NSEventModifierFlags pasteModifiers =
++	    NSEventModifierFlagControl | NSEventModifierFlagCommand;
++	NSString *eventCharacters = [event charactersIgnoringModifiers];
++	const BOOL isPasteKey = ([event keyCode] == 9) ||
++	    ([eventCharacters length] == 1 &&
++	     [[eventCharacters lowercaseString] isEqualToString:@"v"]);
++	if (isPasteKey && (([event modifierFlags] & pasteModifiers) != 0))
++	{
++		NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
++		NSString *pasteText = [pasteboard stringForType:NSPasteboardTypeString];
++		if (pasteText && [pasteText length] > 0)
++		{
++			/* Peers that advertise RDP Unicode input can receive the text directly.
++			 * Other peers use the raw UTF8_STRING clipboard format published by
++			 * Clipboard.m, then receive the ordinary remote paste shortcut. */
++			NSString *normalizedPasteText = mac_normalize_clipboard_text(pasteText);
++			/* Do not depend solely on the polling timer here. A paste shortcut can
++			 * race a local pasteboard change, so publish the exact value being
++			 * pasted immediately before asking the peer to read it. */
++			if (mfc && mfc->clipboardSync && mac_set_clipboard_text(mfc, normalizedPasteText))
++				mac_cliprdr_send_client_format_list(mfc->cliprdr);
++		}
++		[self onPasteboardTimerFired:nil];
++		textInputHandledKey = mac_send_remote_control_shortcut(instance->context->input, 0x2F);
++		return;
++	}
++	if (([event modifierFlags] & NSEventModifierFlagCommand) != 0)
++	{
++		BYTE shortcutScancode = 0;
++		switch ([event keyCode])
++		{
++			case 0: shortcutScancode = 0x1E; break; /* A */
++			case 6: shortcutScancode = 0x2C; break; /* Z */
++			case 7: shortcutScancode = 0x2D; break; /* X */
++			case 8: shortcutScancode = 0x2E; break; /* C */
++			case 9: shortcutScancode = 0x2F; break; /* V */
++			default: break;
++		}
++		if (shortcutScancode != 0)
++		{
++			textInputHandledKey = mac_send_remote_control_shortcut(instance->context->input,
++			                                                    shortcutScancode);
++			return;
++		}
++	}
++
++	/* Let the macOS text system compose IME input before sending it to RDP.
++	 * Command keys still reach doCommandBySelector:, which sends the raw
++	 * scancode through sendRawKeyEvent:. */
++	if ([self window] && [[self window] firstResponder] != self)
++		[[self window] makeFirstResponder:self];
++	if (!mac_unicode_input_supported(instance))
++	{
++		/* xrdp and GNOME Remote Desktop may accept scancode input while
++		 * declining RDP Unicode events. Bypass the local IME in that case so
++		 * a remote IME can compose the keystrokes itself. */
++		textInputHandledKey = NO;
++		[self sendRawKeyEvent:event keyFlags:KBD_FLAGS_DOWN];
++		return;
++	}
++	textInputHandledKey = NO;
++	pendingKeyEvent = event;
++	[self interpretKeyEvents:@[ event ]];
++	pendingKeyEvent = nil;
++}
++
++- (void)sendRawKeyEvent:(NSEvent *)event keyFlags:(DWORD)keyFlags
+ {
+ 	DWORD keyCode;
+-	DWORD keyFlags;
+ 	DWORD vkcode;
+ 	DWORD scancode;
+ 	unichar keyChar;
+ 	NSString *characters;
+ 
+-	if (!is_connected)
+-		return;
+-
+ 	[self flagsChanged:event];
+-
+-	keyFlags = KBD_FLAGS_DOWN;
+ 	keyCode = [event keyCode];
+ 	characters = [event charactersIgnoringModifiers];
+-
+ 	if ([characters length] > 0)
+ 	{
+ 		keyChar = [characters characterAtIndex:0];
+@@ -529,7 +890,7 @@ static DWORD fixKeyCode(DWORD keyCode, unichar keyChar, enum APPLE_KEYBOARD_TYPE
+ 	vkcode &= 0xFF;
+ 
+ #if defined(WITH_DEBUG_KBD)
+-	WLog_DBG(TAG, "keyDown: keyCode: 0x%04X scancode: 0x%04X vkcode: 0x%04X keyFlags: %d name: %s",
++	WLog_DBG(TAG, "key event: keyCode: 0x%04X scancode: 0x%04X vkcode: 0x%04X keyFlags: %d name: %s",
+ 	         keyCode, scancode, vkcode, keyFlags, GetVirtualKeyName(vkcode));
+ #endif
+ 
+@@ -537,6 +898,119 @@ static DWORD fixKeyCode(DWORD keyCode, unichar keyChar, enum APPLE_KEYBOARD_TYPE
+ 	freerdp_input_send_keyboard_event(instance->context->input, keyFlags, scancode);
+ }
+ 
++- (void)doCommandBySelector:(SEL)selector
++{
++	(void)selector;
++	if (pendingKeyEvent)
++		[self sendRawKeyEvent:pendingKeyEvent keyFlags:KBD_FLAGS_DOWN];
++}
++
++- (void)insertText:(id)string
++{
++	if (!is_connected || !string)
++		return;
++
++	NSString *text = [string isKindOfClass:[NSAttributedString class]] ?
++	    [(NSAttributedString *)string string] : (NSString *)string;
++	if (![text isKindOfClass:[NSString class]] || [text length] == 0)
++		return;
++
++	/* Keep normal one-key ASCII entry compatible by forwarding the original
++	 * scan code. The keyDown: fallback above handles peers that do not
++	 * advertise Unicode input, while composed text uses the Unicode path for
++	 * peers that do. */
++	if (pendingKeyEvent && [text length] == 1 && [text characterAtIndex:0] < 0x80 &&
++	    !([pendingKeyEvent modifierFlags] & (NSEventModifierFlagCommand | NSEventModifierFlagOption)))
++	{
++		textInputHandledKey = NO;
++		[self sendRawKeyEvent:pendingKeyEvent keyFlags:KBD_FLAGS_DOWN];
++		return;
++	}
++
++	textInputHandledKey = YES;
++	[markedText release];
++	markedText = nil;
++	markedTextSelectedRange = NSMakeRange(NSNotFound, 0);
++
++	rdpInput *input = instance->context->input;
++	for (NSUInteger index = 0; index < [text length]; index++)
++	{
++		const WCHAR code = [text characterAtIndex:index];
++		freerdp_input_send_unicode_keyboard_event(input, 0, code);
++		freerdp_input_send_unicode_keyboard_event(input, KBD_FLAGS_RELEASE, code);
++	}
++}
++
++- (void)insertText:(id)string replacementRange:(NSRange)replacementRange
++{
++	(void)replacementRange;
++	[self insertText:string];
++}
++
++- (BOOL)hasMarkedText
++{
++	return [markedText length] > 0;
++}
++
++- (NSRange)markedRange
++{
++	return [markedText length] > 0 ? NSMakeRange(0, [markedText length]) : NSMakeRange(NSNotFound, 0);
++}
++
++- (NSRange)selectedRange
++{
++	return markedTextSelectedRange;
++}
++
++- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange
++{
++	(void)replacementRange;
++	NSString *text = [string isKindOfClass:[NSAttributedString class]] ?
++	    [(NSAttributedString *)string string] : (NSString *)string;
++	if (![text isKindOfClass:[NSString class]])
++		text = @"";
++	[markedText release];
++	markedText = [text copy];
++	markedTextSelectedRange = selectedRange;
++	textInputHandledKey = YES;
++}
++
++- (void)unmarkText
++{
++	[markedText release];
++	markedText = nil;
++	markedTextSelectedRange = NSMakeRange(NSNotFound, 0);
++}
++
++- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText
++{
++	return @[];
++}
++
++- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange
++{
++	if (actualRange)
++		*actualRange = range;
++	if ([markedText length] == 0)
++		return nil;
++	NSRange available = NSMakeRange(0, [markedText length]);
++	NSRange intersection = NSIntersectionRange(range, available);
++	return [[[NSAttributedString alloc] initWithString:[markedText substringWithRange:intersection]] autorelease];
++}
++
++- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange
++{
++	if (actualRange)
++		*actualRange = range;
++	return [[self window] convertRectToScreen:[self bounds]];
++}
++
++- (NSUInteger)characterIndexForPoint:(NSPoint)point
++{
++	(void)point;
++	return 0;
++}
++
+ - (void)keyUp:(NSEvent *)event
+ {
+ 	DWORD keyCode;
+@@ -549,6 +1023,13 @@ static DWORD fixKeyCode(DWORD keyCode, unichar keyChar, enum APPLE_KEYBOARD_TYPE
+ 	if (!is_connected)
+ 		return;
+ 
++	if (textInputHandledKey)
++	{
++		textInputHandledKey = NO;
++		[self flagsChanged:event];
++		return;
++	}
++
+ 	[self flagsChanged:event];
+ 
+ 	keyFlags = KBD_FLAGS_RELEASE;
+@@ -675,6 +1156,11 @@ static BOOL releaseFlagStates(rdpInput *input, UINT32 aKbdModFlags)
+ 
+ - (void)releaseResources
+ {
++	[markedText release];
++	markedText = nil;
++	markedTextSelectedRange = NSMakeRange(NSNotFound, 0);
++	textInputHandledKey = NO;
++
+ 	for (int i = 0; i < argc; i++)
+ 		free(argv[i]);
+ 
+@@ -712,13 +1198,12 @@ static BOOL releaseFlagStates(rdpInput *input, UINT32 aKbdModFlags)
+ 
+ - (void)onPasteboardTimerFired:(NSTimer *)timer
+ {
+-	UINT32 formatId;
+-	BOOL formatMatch;
+ 	int changeCount;
+-	NSData *formatData;
+ 	NSString *formatString;
+-	const char *formatType;
+ 	NSPasteboardItem *item;
++	if (!pasteboard_rd || !mfc || !mfc->clipboard)
++		return;
++
+ 	changeCount = (int)[pasteboard_rd changeCount];
+ 
+ 	if (changeCount == pasteboard_changecount)
+@@ -735,36 +1220,25 @@ static BOOL releaseFlagStates(rdpInput *input, UINT32 aKbdModFlags)
+ 	 * System-Declared Uniform Type Identifiers:
+ 	 * https://developer.apple.com/library/ios/documentation/Miscellaneous/Reference/UTIRef/Articles/System-DeclaredUniformTypeIdentifiers.html
+ 	 */
+-	formatMatch = FALSE;
+-
+-	for (NSString *type in [item types])
++	/* Browser and editor clipboard items commonly expose HTML before plain
++	 * text. Prefer the plain-text UTI so remote paste receives the visible
++	 * characters instead of markup or escaped source text. */
++	formatString = [item stringForType:NSPasteboardTypeString];
++	if (!formatString)
+ 	{
+-		formatType = [type UTF8String];
+-
+-		if (strcmp(formatType, "public.utf8-plain-text") == 0)
++		for (NSString *type in [item types])
+ 		{
+-			formatData = [item dataForType:type];
+-
+-			if (formatData == nil)
+-			{
++			if ([type isEqualToString:(NSString *)NSPasteboardTypeHTML] ||
++			    [type isEqualToString:(NSString *)NSPasteboardTypeRTF] ||
++			    [type isEqualToString:(NSString *)NSPasteboardTypeRTFD])
++				continue;
++			formatString = [item stringForType:(NSPasteboardType)type];
++			if (formatString)
+ 				break;
+-			}
+-
+-			formatString = [[NSString alloc] initWithData:formatData encoding:NSUTF8StringEncoding];
+-
+-			const char *data = [formatString cStringUsingEncoding:NSUTF8StringEncoding];
+-			const size_t dataLen = [formatString lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+-			formatId = ClipboardRegisterFormat(mfc->clipboard, "text/plain;charset=utf-8");
+-			ClipboardSetData(mfc->clipboard, formatId, data, dataLen + 1);
+-			[formatString release];
+-
+-			formatMatch = TRUE;
+-
+-			break;
+ 		}
+ 	}
+ 
+-	if (!formatMatch)
++	if (!formatString || !mac_set_clipboard_text(mfc, formatString))
+ 		ClipboardEmpty(mfc->clipboard);
+ 
+ 	if (mfc->clipboardSync)
+@@ -797,7 +1271,7 @@ static BOOL releaseFlagStates(rdpInput *input, UINT32 aKbdModFlags)
+ 
+ 	dispatch_async(dispatch_get_main_queue(), ^{
+ 		self->pasteboard_timer =
+-		    [NSTimer scheduledTimerWithTimeInterval:0.5
++		    [NSTimer scheduledTimerWithTimeInterval:0.05
+ 		                                     target:self
+ 		                                   selector:@selector(onPasteboardTimerFired:)
+ 		                                   userInfo:nil
+diff --git a/winpr/libwinpr/clipboard/synthetic.c b/winpr/libwinpr/clipboard/synthetic.c
+index 4d59fbd..1548098 100644
+--- a/winpr/libwinpr/clipboard/synthetic.c
++++ b/winpr/libwinpr/clipboard/synthetic.c
+@@ -203,11 +203,11 @@ static void* clipboard_synthesize_cf_locale(WINPR_ATTR_UNUSED wClipboard* clipbo
+ 	return (void*)pDstData;
+ }
+ 
+-/* text/plain is platform dependent: UTF-8 on Windows, where e.g. SDL treats it as such, and
++/* text/plain is platform dependent: UTF-8 on Windows and macOS, where native clipboard APIs use
+  * ASCII with \u escapes for all other characters elsewhere. */
+ BOOL format_is_utf8(wClipboard* clipboard, UINT32 formatId)
+ {
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__APPLE__)
+ 	if (formatId == ClipboardGetFormatId(clipboard, mime_text_plain))
+ 		return TRUE;
+ #endif
+@@ -303,6 +303,15 @@ static void* clipboard_synthesize_string(wClipboard* clipboard, UINT32 dstFormat
+ 		case CF_OEMTEXT:
+ 		case CF_TEXT:
+ 		{
++#if defined(__APPLE__)
++			if (utf8len >= UINT32_MAX)
++			{
++				winpr_znfree(utf8, utf8len);
++				return nullptr;
++			}
++			*pSize = WINPR_ASSERTING_INT_CAST(UINT32, utf8len + 1);
++			return utf8;
++#else
+ 			size_t esclen = 0;
+ 			char* escaped = winpr_utf8ToUtfEscapedString(utf8, utf8len, &esclen);
+ 			winpr_znfree(utf8, utf8len);
+@@ -313,6 +322,7 @@ static void* clipboard_synthesize_string(wClipboard* clipboard, UINT32 dstFormat
+ 			}
+ 			*pSize = WINPR_ASSERTING_INT_CAST(UINT32, esclen + 1);
+ 			return escaped;
++#endif
+ 		}
+ 		default:
+ 			if (format_is_utf8(clipboard, dstFormatId))

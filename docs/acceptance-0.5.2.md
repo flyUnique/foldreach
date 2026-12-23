@@ -352,13 +352,35 @@ python3 -m unittest scripts/qa/test_macos_rdp_retest.py
 
 macOS 到 Windows 的原生复测使用 `scripts/qa/macos-rdp-retest.py --host <私有 IPv4> --connect --interactive`。正式包由 `scripts/package-macos.sh` 生成，脚本默认把 FreeRDP 原生 Cocoa 客户端内置到包内，无需用户另装客户端。脚本自动检测内置客户端、Microsoft Remote Desktop、Windows App 和外部 FreeRDP，校验 `rdp://` URI，发送无凭据的 X.224 探测，再检查客户端是否建立到目标端口的传输连接。`--interactive` 还要求操作者确认已经看到 Windows 桌面。密码始终留在客户端认证流程中。
 
-#### 局域网 Windows RDP 发现
+本轮修复了 Xcode 内嵌 FreeRDP 的构建路径。FreeRDP 的 CMake 阶段改用 Unix Makefiles，避免在 Xcode Run Script 中递归启动 Xcode generator 触发 `ld -version_details` 的构建系统崩溃。`scripts/package-macos.sh` 现可直接生成带 `Contents/Helpers/mfreerdp.app` 的 Release 包，内置客户端为 arm64 并通过深度签名校验。
 
-macOS 设备页新增「局域网 Windows」区域。工作台激活时自动扫描本机私有 IPv4 子网，点击「重新扫描」可再次执行，探测上限为 `/16`，每个候选仅发送一次固定 X.224 请求，不保存发现设备或凭据。有效响应会显示临时「Windows RDP」入口，点击后使用包内 `MacFreeRDP`，再由客户端完成账户和证书流程。
+#### 局域网多协议设备发现
 
-本轮用 `10.5.100.102` 的隔离合成 RDP 端点验证了真实 `NWConnection` 扫描器。扫描器收到有效 X.224 响应后返回 `10.5.100.102:<ephemeral-port>`，随后复用 `macos-rdp-retest.py` 验证内置 FreeRDP 的 URI、TCP、X.224 和传输建立，均通过。SwiftPM 的 RDP 发现单元测试 3 项通过，macOS Debug 应用构建成功。测试环境没有真实 Windows 主机和账户，因此未把 Windows 桌面登录、NLA 或真实键鼠操作写成通过。网络隔离、防火墙丢弃连接或 `/17` 以上网段会使发现结果不完整。
+macOS 设备页新增「局域网设备」区域。页面打开时不启动扫描，用户点击「扫描局域网」后才枚举本机私有 IPv4 子网，并浏览 Foldreach Bonjour 服务、探测 RDP X.224 和 VNC/RFB greeting，再次点击可重新执行，探测上限为 `/16`。未配对 Foldreach 设备显示为「待配对」，有效 RDP 和 VNC 响应分别显示临时连接入口。用户成功打开 RDP、VNC 或 Apple 屏幕共享客户端后，设备页的「已连接主机」记录协议、私有地址、端口和最近打开时间，重复端点只保留一条并移到最前。该记录不保存账户、密码、证书或协议内容，也不创建 Foldreach 配对授权。系统客户端没有统一的认证完成回调，因此这项记录以客户端成功启动为边界，不能单独证明账户认证已经完成。
 
-- SwiftPM 的调试构建通过 130 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
+本轮用 `10.5.100.102` 的隔离合成 RDP 端点验证了真实 `NWConnection` 扫描器。扫描器收到有效 X.224 响应后返回 `10.5.100.102:<ephemeral-port>`，随后复用 `macos-rdp-retest.py` 验证内置 FreeRDP 的 URI、TCP、X.224 和传输建立，均通过。新增 VNC/RFB greeting 解析和 Foldreach Bonjour 结果模型测试，SwiftPM 通过 135 项，macOS Debug 应用构建成功。测试环境没有真实 Windows 或 VNC 主机和账户，因此未把 Windows/VNC 桌面登录、NLA 或真实键鼠操作写成通过。网络隔离、防火墙丢弃连接或 `/17` 以上网段会使发现结果不完整。
+
+本轮补充了显式单地址探测。页面打开时不会启动扫描，用户输入私有 IPv4 地址后才对该地址探测 TCP 3389 和 5900，输入校验拒绝主机名、公网地址和空值。Ubuntu GNOME Remote Desktop 主机 `10.77.9.151` 的用户会话配置显示 RDP 已启用，TLS 证书改为包含 `IP:10.77.9.151` 的 SAN，证书和私钥均由 `fly` 用户配置且权限为 `0700/0600`，TCP 3389 监听正常。macOS 端实际建立 TCP 连接并收到 `03 00 00 13 0e d0 ...` 的 GNOME RDP X.224 响应，发现器已兼容 `0x0e` 的协商类型并通过单元测试。带内置 FreeRDP 的本地包通过指定地址发现该主机，首次全新连接越过证书名称检查并到达账户认证窗口。此次验收没有把长期凭据保存或 VNC 写成通过，Ubuntu 会话仍标记为远程会话，Foldreach 的平台安全策略也不会把该 SSH/远程会话当作本地共享端。
+
+随后使用 Ubuntu `fly` 账号在 Release 包内置 FreeRDP 中完成了真实认证。远程窗口显示 Ubuntu GNOME 桌面，macOS 进程到 `10.77.9.151:3389` 保持 `ESTABLISHED` TCP 连接，画面传输通过。密码只在 FreeRDP 安全输入框中输入，没有写入脚本、日志或设备簿。
+
+本次继续在同一真实会话复测输入。`Ctrl+Alt+T` 成功打开 Ubuntu 终端，鼠标点击终端关闭按钮成功关闭终端，随后 `Escape` 成功关闭桌面上的软件更新提示，说明键盘快捷键和鼠标点击已经通过 RDP 到达远端桌面。输入期间未断开画面，连续 5 秒采样均保持 `10.77.9.151:3389 ESTABLISHED`，FreeRDP 进程保持存活，最终画面仍是 Ubuntu 桌面。当前会话的 Ubuntu 输入法处于中文模式，直接批量文本注入出现了混合字符，因此本轮不把普通文本输入和中文输入法兼容性写成通过。
+
+本轮修复了 macOS 内置 FreeRDP 的 Cocoa 文本输入路径。`MRDPView` 现在实现 `NSTextInputClient`，保留中文输入法的 marked text，提交时使用 RDP Unicode keyboard event，快捷键仍走原始扫描码，文本提交后的 key-up 不再重复发送扫描码。补丁固定保存在 `scripts/patches/freerdp-macos-unicode-input.patch`，构建脚本会在固定的 FreeRDP `3.35.0` 源码上校验并幂等应用。
+
+使用重新打包的 `dist/Foldreach.app` 内置 helper 连接同一 Ubuntu `fly` 会话完成复测。Ubuntu 顶栏输入法保持中文模式，逐键输入拼音并选择候选后，远程终端实际收到连续中文字符并执行，候选框消失后命令行显示中文内容。`Ctrl+Alt+T` 成功打开终端，像素点击关闭按钮成功关闭前台终端，说明键盘和鼠标路径均可用。稳定性采样先后覆盖 6 秒和 10 秒，所有样本均为 `10.77.9.151:3389 ESTABLISHED`，helper 进程保持存活，RSS 约 `73–133 MB`，CPU 约 `0–3.1%`。本次采样为隔离输入链路而使用 FreeRDP `-clipboard` 参数，未把剪贴板通道作为普通文本输入的验收依据。
+
+构建与静态验收结果为 SwiftPM 135 项通过、`test_macos_rdp_retest.py` 7 项通过、应用和内嵌 helper 深度签名校验通过。此前包 `dist/Foldreach-macOS.zip` SHA-256 为 `f8aaac374a3c80df386122c1409d3342ead83e5462622973acb87a35ab676ee5`。真实 Windows 主机、NLA、长时间运行和默认剪贴板通道仍需在目标环境单独复测。
+
+#### RDP 输入与剪贴板复测修订
+
+针对 Ubuntu `xrdp` 不声明 Unicode fast-path、导致普通字母也无法输入的问题，内置 FreeRDP 的 `MRDPView` 现在把单字符 ASCII 输入转为原始扫描码，并保留中文输入法组合文本和多字符粘贴的 Unicode 路径。视图挂载和首次鼠标点击都会重新取得键盘焦点。剪贴板通道对远端拒绝格式数据和空数据改为可恢复事件，不再关闭画面、输入和传输通道，同时统一换行并写入 UTF-8、纯文本和 `CF_UNICODETEXT` 格式。
+
+本轮重新构建并嵌入 `Contents/Helpers/mfreerdp.app`，通过 `scripts/verify-macos.sh dist/Foldreach.app`、helper 深度签名校验、`python3 -m unittest scripts/qa/test_macos_rdp_retest.py`（7 项）和 `swift test --quiet`（135 项）。最新包 `dist/Foldreach-macOS.zip` SHA-256 为 `5129747a4f897414b0b140f61087c8441ce86c300622966f718f65651904c444`。
+
+诊断日志已确认旧包的 key-down 和 `insertText` 到达 Cocoa 客户端，但服务器返回 `Unicode input not supported by server`，所以表面上像是“一个字都打不进去”。本轮尝试用最新包重新登录 `10.77.9.151:3389` 时，FreeRDP 在账户认证阶段返回 `ERRCONNECT_CONNECT_CANCELLED`，没有建立可交互的当前会话。因此最新包的真实 Ubuntu 普通文本、中文输入和双向剪贴板仍未取得新的远端通过证据，不能把它们写成已通过。此前已观察到的鼠标点击、快捷键和旧会话稳定性结果保持原记录。`/cert:ignore` 仅用于该私有 LAN 验收，未保存或记录密码。
+
+- SwiftPM 的调试构建通过 135 个测试。Mac ZIP、DMG 均核对应用及内嵌框架，使用隔离设备簿启动、退出。DMG 只读挂载，另检查复制到临时位置的应用。iOS 模拟器核对包、启动和设备簿。Apple 构建使用本机测试签名。没有正式开发者分发签名、公证或 App Store 提交。
 - 当前固定的 WebRTC M159 在编译时提示 `RTCInitFieldTrialDictionary` 已弃用。包内公开的 Objective-C 工厂构造方法仍未暴露按工厂传入试验参数的接口。保留创建第一个工厂前的单次初始化，后续更新依赖时应重新核对。
 - 共享客户端通过 132 项 TypeScript 测试、桌面端 51 项 Node 测试和 17 项 Python 测试。Go 原生部分运行竞态检测和 Windows、Linux 两种架构的静态检查。桌面启动、触控、二维码、缩放和仅查看限制由隔离的 Chrome 覆盖。浏览器、移动 Chrome 中的微信客户端、鸿蒙网页资源及模拟系统接口均与 Swift 端完成直连互通。未在真实微信设备上操作。HarmonyOS 已在华为云调试 Mate X8 真机上完成官方签名 HAP 的安装和启动复测。
 - 仅中继的三条独立连接分别验证 AV1、H.264、VP8 的实际协商和解码。浏览器、Android 模拟器安装的 APK、移动 Chrome 中的微信网页客户端、鸿蒙桥接模拟均与 Swift 端经 TURN 互通。兼容性另行覆盖 PCM 回退。
@@ -478,3 +500,13 @@ Linux、0.5.1、2.5 Mbps 带抖动和丢包的第一轮尝试，在测试进程�
 | 0.5.1 | 1 Mbps · 单向加 1 ms | 2 | 10 | 2323 | 10.65 |
 
 各轮日志末尾均是测试驱动报告新页未到达。测试结束时核对进程和系统诊断目录，未发现残留的视频进程或本批次对应的应用崩溃记录。各次退出码和已测得的结果保留在 `sessions.csv` 与 `mac-video.csv`。页面遗漏单列，等待时间仅统计收到的页面。
+
+### 设备簿 SQLite 迁移与恢复复测
+
+本轮将 Apple `ReachStorage`、Electron 桌面壳和 Android `IdentityVault` 的活动设备簿改为 SQLite。旧 Apple `devices-v2.json`、桌面壳 `book.fr` 和 Android `devices.fr` 保留为迁移源。HarmonyOS 已使用系统 S3 加密 RDB，并在空表首次打开时检查受控目录中的旧 JSON。所有实现都以事务或条件更新拒绝陈旧写入，SQLite 桌面数据库使用 DELETE 日志模式，避免只复制主文件时遗漏 WAL 内容。
+
+- Swift 迁移、显式回滚、损坏数据库保留且不回退旧授权、独立实例并发写入和 FRBK01 备份恢复通过。新增 SQLite 定向测试 3 项通过。全量 Swift 测试 135 项全部通过。
+- Electron 桌面壳测试 53 项通过，包含旧文件迁移、回滚、竞争写入和数据库文件备份恢复。Android `ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew test` 通过，Debug、Preview、Release Java 编译通过。
+- HarmonyOS `assembleHap` 在 DevEco SDK 本地环境通过，ArkTS 仍有既有 API 兼容性警告。构建前临时把 web 产物放入 rawfile，未提交构建生成物。没有可用的 HarmonyOS 真机或模拟器，本轮未做设备上的真实 RDB 迁移和并发测量。
+
+当前 Swift 和 Electron 使用 AES-GCM 加密 SQLite 行内容，文件权限为 0600，尚未引入 SQLCipher，因此不能把它表述为 SQLCipher 级别的整库加密。浏览器和微信小程序继续使用 IndexedDB，这是浏览器沙箱约束下的独立存储实现。

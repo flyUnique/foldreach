@@ -118,7 +118,7 @@ try {
         throw "Use an isolated Windows test session without a running Foldreach instance"
     }
     $profileDir = Join-Path $temp "profile"
-    $book = Join-Path $profileDir "devices/book.fr"
+    $book = Join-Path $profileDir "devices/book.db"
     $before = $null
     # Late events from a previous round must still fail this test. The
     # executable path is unique to this run and is never exported.

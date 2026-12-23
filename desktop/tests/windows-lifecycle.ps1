@@ -60,7 +60,7 @@ function Start-Process($FilePath, $WorkingDirectory, [switch]$PassThru, $Argumen
     $probe.binary = $FilePath
     $probe.directory = $dir
     $probe.launches++
-    $device = Join-Path $dir "devices/book.fr"
+    $device = Join-Path $dir "devices/book.db"
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $device) -Force
     if (-not (Test-Path -LiteralPath $device)) { [IO.File]::WriteAllText($device, "FRD1E:temporary") }
     elseif ($probe.test -eq "change") { [IO.File]::WriteAllText($device, "FRD1E:changed") }

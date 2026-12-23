@@ -71,6 +71,8 @@ for option in "$@"; do
                 [[ "$(stat -c "%u:%g:%a" /opt/foldreach/chrome-sandbox)" == "0:0:4755" ]]
                 [[ -z "$(find /opt/foldreach -perm /022 -print -quit)" ]]
                 [[ -f /usr/share/applications/foldreach.desktop && -f /usr/share/icons/hicolor/256x256/apps/foldreach.png ]]
+                grep -Fxq "Exec=/opt/foldreach/foldreach %u" /usr/share/applications/foldreach.desktop
+                grep -Fxq "MimeType=x-scheme-handler/foldreach;" /usr/share/applications/foldreach.desktop
                 ln -s /opt/foldreach /app
                 exec runuser -u ubuntu -- bash /qa/linux-pair.sh')
             ;;

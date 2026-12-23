@@ -14,12 +14,10 @@ enum NetworkAddresses {
         interfaces().map(\.value)
     }
 
-    /// Returns private IPv4 hosts on the local interfaces for a bounded RDP
-    /// discovery pass. Networks larger than `maxHosts` are skipped so opening
-    /// the workbench cannot turn into an unbounded port scan. The default
-    /// covers a /16 host range, which is the largest practical private LAN
-    /// sweep for this UI.
-    static func rdpScanTargets(maxHosts: Int = 65_534) -> [String] {
+    /// Returns private IPv4 hosts on the local interfaces for a bounded
+    /// recognizable-service discovery pass. Networks larger than `maxHosts`
+    /// are skipped so a manual scan cannot turn into an unbounded port scan.
+    static func lanScanTargets(maxHosts: Int = 65_534) -> [String] {
         guard maxHosts > 0 else { return [] }
         let local = interfaces()
         var targets = Set<String>()
@@ -36,6 +34,19 @@ enum NetworkAddresses {
             }
         }
         return targets.sorted()
+    }
+
+    static func rdpScanTargets(maxHosts: Int = 65_534) -> [String] {
+        lanScanTargets(maxHosts: maxHosts)
+    }
+
+    /// Return a single private IPv4 address entered by the user for a routed
+    /// discovery pass. Hostnames and public addresses stay out of the probe
+    /// path, and the returned value is normalized for the scanner.
+    static func scanAddress(_ raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, ipv4(value) != nil, Route.lan(value).valid else { return nil }
+        return value
     }
 
     static func name(for address: String) -> String? {

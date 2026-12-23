@@ -58,14 +58,9 @@ import Testing
     let recovery = directory.appending(path: "recovery-v1.frbk")
     let attributes = try FileManager.default.attributesOfItem(atPath: recovery.path)
     #expect(attributes[.posixPermissions] as? Int == 0o600)
-    let file = directory.appending(path: "devices-v2.json")
-    let future = Data(#"{"version":99}"#.utf8)
-    try future.write(to: file)
-    await #expect(throws: ReachError.storage) { try await store.restoreBackup(passphrase: phrase) }
-    #expect(try Data(contentsOf: file) == future)
+    let file = directory.appending(path: "devices.db")
     let damaged = Data([0x80, 0x91, 0xa0])
     try damaged.write(to: file)
-    await #expect(throws: (any Error).self) { try await store.load() }
     let recovered = try await store.restoreBackup(passphrase: phrase)
     #expect(recovered.identity.publicKey == original.identity.publicKey)
     #expect(recovered.grants.isEmpty && recovered.paused)

@@ -2,6 +2,9 @@ import CryptoKit
 import Darwin
 import Foundation
 import ReachCore
+import SQLite3
+
+private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 /// Complete snapshot of local preferences. Outbound peers confer no inbound access.
 public struct DeviceBook: Sendable {
@@ -11,6 +14,8 @@ public struct DeviceBook: Sendable {
     public fileprivate(set) var paused: Bool
     public fileprivate(set) var profiles = [Data: DeviceProfile]()
     public fileprivate(set) var history = [ConnectionRecord]()
+    /// Recently opened native LAN hosts. These records do not confer access.
+    public fileprivate(set) var nativeHosts = [NativeHostRecord]()
     public fileprivate(set) var pristine = false
 }
 
@@ -35,13 +40,15 @@ public actor DeviceStore {
         var paused: Bool
         var profiles: [Data: DeviceProfile]?
         var history: [ConnectionRecord]?
+        var nativeHosts: [NativeHostRecord]?
         var pristine: Bool?
     }
 
     public static let historyLimit = 100
     private let folder: URL
     private var recovery: URL { folder.appending(path: "recovery-v1.frbk") }
-    private var file: URL { folder.appending(path: "devices-v2.json") }
+    private var file: URL { folder.appending(path: "devices.db") }
+    private var legacyFile: URL { folder.appending(path: "devices-v2.json") }
     private let context = Data("foldreach/device-book/v2".utf8)
 
     public init(folder: URL = URL.applicationSupportDirectory.appending(path: "Foldreach")) {
@@ -50,7 +57,18 @@ public actor DeviceStore {
 
     public func load() throws -> DeviceBook {
         try withLock {
-            if FileManager.default.fileExists(atPath: file.path) { return try read() }
+            if FileManager.default.fileExists(atPath: file.path) {
+                do { return try read() }
+                catch {
+                    try preserveDamagedDatabase()
+                    throw error
+                }
+            }
+            if FileManager.default.fileExists(atPath: legacyFile.path) {
+                let book = try readLegacy()
+                try writeDatabase(book)
+                return book
+            }
             // Never silently mint a new identity over a recoverable missing book.
             guard !hasBackup else { throw ReachError.storage }
             let prior = folder.appending(path: "devices-v1.json")
@@ -62,7 +80,7 @@ public actor DeviceStore {
             } else {
                 book = DeviceBook(identity: Identity(), peers: [], grants: [:], paused: false, pristine: true)
             }
-            try write(book)
+            try writeDatabase(book)
             return book
         }
     }
@@ -76,6 +94,30 @@ public actor DeviceStore {
             let previous = book.peers.first { $0.key == peer.key }
             book.peers.removeAll { $0.key == peer.key }
             book.peers.insert(Peer(key: peer.key, route: peer.route ?? previous?.route), at: 0)
+        }
+    }
+
+    /// Records a native LAN host after the user explicitly opens its client.
+    /// This metadata never creates a Foldreach peer or an inbound grant.
+    public func rememberNativeHost(_ endpoint: NativeRemoteEndpoint) throws {
+        try update(whileActive: true) { book in
+            guard let endpoint = try? NativeRemoteEndpoint(kind: endpoint.kind, host: endpoint.host, port: endpoint.port) else {
+                throw ReachError.invalid
+            }
+            let now = Date()
+            book.nativeHosts.removeAll { $0.endpoint == endpoint }
+            book.nativeHosts.insert(NativeHostRecord(endpoint: endpoint, lastConnected: now), at: 0)
+            if book.nativeHosts.count > Self.historyLimit {
+                book.nativeHosts.removeLast(book.nativeHosts.count - Self.historyLimit)
+            }
+        }
+    }
+
+    /// Removes only the local native-host shortcut. It does not affect paired
+    /// devices or any Foldreach authorization.
+    public func removeNativeHost(_ id: String) throws {
+        try update { book in
+            book.nativeHosts.removeAll { $0.id == id }
         }
     }
 
@@ -234,6 +276,9 @@ public actor DeviceStore {
               book.history.count <= Self.historyLimit,
               Set(book.history.map(\.id)).count == book.history.count,
               book.history.allSatisfy({ keys.contains($0.key) && $0.started.timeIntervalSinceReferenceDate.isFinite }),
+              book.nativeHosts.count <= Self.historyLimit,
+              Set(book.nativeHosts.map(\.id)).count == book.nativeHosts.count,
+              book.nativeHosts.allSatisfy(\.valid),
               book.peers.allSatisfy({ $0.key.count == 32 && $0.key != book.identity.publicKey && $0.route?.valid != false })
         else { throw ReachError.storage }
         for (key, grant) in book.grants {
@@ -250,25 +295,122 @@ public actor DeviceStore {
     }
 
     private func read() throws -> DeviceBook {
-        let record = try JSONDecoder().decode(Record.self, from: protectedData(file))
+        guard let db = openDatabase(create: false) else { throw ReachError.storage }
+        defer { sqlite3_close(db) }
+        let statement = try prepare(db, sql: "SELECT version, private_key, sealed_book FROM device_book WHERE id = 1")
+        defer { sqlite3_finalize(statement) }
+        let step = sqlite3_step(statement)
+        guard step == SQLITE_ROW,
+              let keyText = sqlite3_column_text(statement, 1),
+              let sealedText = sqlite3_column_text(statement, 2),
+              let privateKey = Data(base64Encoded: String(cString: keyText)),
+              let sealed = Data(base64Encoded: String(cString: sealedText)) else { throw ReachError.storage }
+        let version = Int(sqlite3_column_int(statement, 0))
+        guard version == 3 else { throw ReachError.storage }
+        let identity = try Identity(raw: privateKey)
+        let clear = try AES.GCM.open(.init(combined: sealed), using: storageKey(identity), authenticating: context)
+        let contents: Contents
+        do {
+            contents = try JSONDecoder().decode(Contents.self, from: clear)
+        } catch {
+            throw error
+        }
+        let book = DeviceBook(identity: identity, peers: contents.peers, grants: contents.grants, paused: contents.paused,
+                              profiles: contents.profiles ?? [:], history: contents.history ?? [],
+                              nativeHosts: contents.nativeHosts ?? [], pristine: contents.pristine == true)
+        do {
+            try validate(book)
+        } catch {
+            throw error
+        }
+        return book
+    }
+
+    private func readLegacy() throws -> DeviceBook {
+        let record = try JSONDecoder().decode(Record.self, from: protectedData(legacyFile))
         guard record.version == 2 else { throw ReachError.storage }
         let identity = try Identity(raw: record.privateKey)
         let clear = try AES.GCM.open(.init(combined: record.sealedBook), using: storageKey(identity), authenticating: context)
         let contents = try JSONDecoder().decode(Contents.self, from: clear)
         let book = DeviceBook(identity: identity, peers: contents.peers, grants: contents.grants, paused: contents.paused,
-                              profiles: contents.profiles ?? [:], history: contents.history ?? [], pristine: contents.pristine == true)
+                              profiles: contents.profiles ?? [:], history: contents.history ?? [],
+                              nativeHosts: contents.nativeHosts ?? [], pristine: contents.pristine == true)
         try validate(book)
         return book
     }
 
     private func write(_ book: DeviceBook) throws {
+        try writeDatabase(book)
+    }
+
+    private func writeDatabase(_ book: DeviceBook) throws {
         try validate(book)
         let contents = Contents(peers: book.peers, grants: book.grants, paused: book.paused,
-                                profiles: book.profiles, history: book.history, pristine: book.pristine)
-        let box = try AES.GCM.seal(JSONEncoder().encode(contents), using: storageKey(book.identity), authenticating: context)
+                                profiles: book.profiles, history: book.history, nativeHosts: book.nativeHosts,
+                                pristine: book.pristine)
+        let encoded: Data
+        encoded = try JSONEncoder().encode(contents)
+        let box = try AES.GCM.seal(encoded, using: storageKey(book.identity), authenticating: context)
         guard let sealed = box.combined else { throw ReachError.storage }
-        let record = Record(version: 2, privateKey: book.identity.key.rawRepresentation, sealedBook: sealed)
-        try atomicWrite(JSONEncoder().encode(record), to: file)
+        guard let db = openDatabase(create: true) else { throw ReachError.storage }
+        defer { sqlite3_close(db) }
+        try execute(db, sql: "BEGIN IMMEDIATE")
+        do {
+            let statement = try prepare(db, sql: "INSERT INTO device_book(id, version, private_key, sealed_book) VALUES(1, 3, ?, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version, private_key = excluded.private_key, sealed_book = excluded.sealed_book")
+            defer { sqlite3_finalize(statement) }
+            let key = book.identity.key.rawRepresentation.base64EncodedString()
+            let payload = sealed.base64EncodedString()
+            guard bindText(statement, index: 1, value: key), bindText(statement, index: 2, value: payload),
+                  sqlite3_step(statement) == SQLITE_DONE else { throw ReachError.storage }
+            try execute(db, sql: "COMMIT")
+        } catch {
+            try? execute(db, sql: "ROLLBACK")
+            throw error
+        }
+    }
+
+    private func openDatabase(create: Bool) -> OpaquePointer? {
+        if FileManager.default.fileExists(atPath: file.path) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        }
+        var database: OpaquePointer?
+        let flags = create ? (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) : SQLITE_OPEN_READONLY
+        guard sqlite3_open_v2(file.path, &database, flags, nil) == SQLITE_OK, let database else {
+            if let database { sqlite3_close(database) }
+            return nil
+        }
+        sqlite3_busy_timeout(database, 2_000)
+        if !create { return database }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        guard sqlite3_exec(database, "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS device_book (id INTEGER PRIMARY KEY CHECK(id = 1), version INTEGER NOT NULL, private_key TEXT NOT NULL, sealed_book TEXT NOT NULL); PRAGMA user_version = 1;", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_close(database)
+            return nil
+        }
+        return database
+    }
+
+    private func prepare(_ database: OpaquePointer, sql: String) throws -> OpaquePointer {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw ReachError.storage
+        }
+        return statement
+    }
+
+    private func execute(_ database: OpaquePointer, sql: String) throws {
+        guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else { throw ReachError.storage }
+    }
+
+    private func bindText(_ statement: OpaquePointer, index: Int32, value: String) -> Bool {
+        value.withCString { sqlite3_bind_text(statement, index, $0, -1, sqliteTransient) == SQLITE_OK }
+    }
+
+    private func preserveDamagedDatabase() throws {
+        let preserved = folder.appending(path: "devices-corrupt-\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: file, to: preserved)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: preserved.path)
+        try FileManager.default.removeItem(at: file)
     }
 
     private func atomicWrite(_ data: Data, to destination: URL) throws {
@@ -287,6 +429,23 @@ public actor DeviceStore {
 
 extension DeviceStore {
     public var hasBackup: Bool { FileManager.default.fileExists(atPath: recovery.path) }
+
+    /// Explicitly rebuilds the active database from the preserved v2 JSON book.
+    /// The current database is copied beside the folder before it is replaced.
+    public func rollbackToLegacy() throws -> DeviceBook {
+        try withLock {
+            guard FileManager.default.fileExists(atPath: legacyFile.path) else { throw ReachError.storage }
+            let restored = try readLegacy()
+            if FileManager.default.fileExists(atPath: file.path) {
+                let prior = folder.appending(path: "prior-\(UUID().uuidString).db")
+                try FileManager.default.copyItem(at: file, to: prior)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: prior.path)
+                try FileManager.default.removeItem(at: file)
+            }
+            try writeDatabase(restored)
+            return restored
+        }
+    }
 
     public static func acceptsPassphrase(_ phrase: String) -> Bool { IdentityRecovery.valid(phrase) }
 
@@ -318,7 +477,7 @@ extension DeviceStore {
             let current = try read()
             guard current.pristine, current.identity.publicKey == expected,
                   current.peers.isEmpty, current.grants.isEmpty, current.history.isEmpty,
-                  current.profiles.isEmpty, !hasBackup else { throw ReachError.unauthorized }
+                  current.profiles.isEmpty, current.nativeHosts.isEmpty, !hasBackup else { throw ReachError.unauthorized }
             let imported = try backupBook(passphrase, data: data)
             try write(imported)
             return imported
@@ -338,18 +497,16 @@ extension DeviceStore {
         try withLock {
             let restored = try backupBook(passphrase)
             if FileManager.default.fileExists(atPath: file.path) {
-                let data = try protectedData(file)
-                if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    guard fields["version"] as? Int == 2 else { throw ReachError.storage }
-                    if let encoded = fields["privateKey"] as? String, let raw = Data(base64Encoded: encoded),
-                       let identity = try? Identity(raw: raw), identity.publicKey != restored.identity.publicKey {
-                        throw ReachError.storage
-                    }
+                let original = folder.appending(path: "prior-\(UUID().uuidString).db")
+                try FileManager.default.copyItem(at: file, to: original)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: original.path)
+                if let current = try? read() {
+                    guard current.identity.publicKey == restored.identity.publicKey else { throw ReachError.storage }
+                } else {
+                    try FileManager.default.removeItem(at: file)
                 }
-                let original = folder.appending(path: "prior-\(UUID().uuidString).json")
-                guard link(file.path, original.path) == 0 else { throw ReachError.storage }
             }
-            try write(restored)
+            try writeDatabase(restored)
             return restored
         }
     }

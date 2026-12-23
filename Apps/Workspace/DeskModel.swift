@@ -28,6 +28,7 @@ final class DeskModel {
     private(set) var grants: [Data: HostGrant] = [:]
     private(set) var profiles = [Data: DeviceProfile]()
     private(set) var history = [ConnectionRecord]()
+    private(set) var nativeHosts = [NativeHostRecord]()
     private(set) var hasBackup = false
     private(set) var pristine = false
     private(set) var paused = false
@@ -76,6 +77,7 @@ final class DeskModel {
         pristine = book.pristine
         profiles = book.profiles
         history = book.history
+        nativeHosts = book.nativeHosts
     }
 
     func host(desktop: Desktop, route: Route, token: String, knownOnly: Bool) {
@@ -380,6 +382,16 @@ final class DeskModel {
         guard session == nil, peers.contains(peer), route.valid else { return false }
         closeViewers(for: peer.key)
         return await edit { try await store.route(peer.key, to: route) }
+    }
+
+    func rememberNativeHost(_ endpoint: NativeRemoteEndpoint) async -> Bool {
+        guard !changing, !suspended, !locked else { return false }
+        return await edit { try await store.rememberNativeHost(endpoint) }
+    }
+
+    func removeNativeHost(_ host: NativeHostRecord) async -> Bool {
+        guard !changing, !suspended, !locked else { return false }
+        return await edit { try await store.removeNativeHost(host.id) }
     }
 
     func exportBackup(_ passphrase: String) async -> Data? {

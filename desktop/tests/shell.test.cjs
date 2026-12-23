@@ -242,6 +242,44 @@ test('restoration is restricted to a pristine store, paused and free of grants',
     assert.ok(store.read()===JSON.stringify(next));
 });
 
+test('legacy book migrates to SQLite, remains intact and supports rollback',t=>{
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'fr-migrate-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const keyring={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',
+        encryptString:value=>Buffer.from(value),decryptString:b=>b.toString()};
+    const store=new BookStore(root,keyring);
+    const text=JSON.stringify({version:2,revision:4,seed:randomBytes(32).toString('base64'),peers:[],history:[],paused:false});
+    fs.mkdirSync(path.dirname(store.legacyFile),{recursive:true,mode:0o700});
+    fs.writeFileSync(store.legacyFile,Buffer.concat([Buffer.from('FRD1E:'),Buffer.from(text)]),{mode:0o600});
+    assert.equal(store.read(),text);
+    assert.ok(fs.existsSync(store.file));
+    assert.equal(fs.readFileSync(store.legacyFile).subarray(0,6).toString(),'FRD1E:');
+    assert.equal(store.rollbackToLegacy(),text);
+    assert.ok(fs.readdirSync(path.dirname(store.file)).some(name=>name.startsWith('prior-')&&name.endsWith('.db')));
+});
+
+test('SQLite book survives competing writers and a file backup restore',t=>{
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'fr-concurrent-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const keyring={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',
+        encryptString:value=>Buffer.from(value),decryptString:b=>b.toString()};
+    const seed=randomBytes(32).toString('base64');
+    const first=new BookStore(root,keyring);
+    const initial=JSON.stringify({version:2,revision:1,seed,peers:[],history:[],paused:false});
+    first.write(initial,0);
+    const next=JSON.stringify({...JSON.parse(initial),revision:2,paused:true});
+    const results=[new BookStore(root,keyring),new BookStore(root,keyring),new BookStore(root,keyring)].map(store=>{
+        try { store.write(next,1); return true; } catch (_) { return false; }
+    });
+    assert.equal(results.filter(Boolean).length,1);
+    assert.equal(JSON.parse(first.read()).revision,2);
+    const backup=path.join(root,'book-backup.db');
+    fs.copyFileSync(first.file,backup);
+    fs.rmSync(first.file);
+    fs.copyFileSync(backup,first.file);
+    assert.equal(JSON.parse(first.read()).revision,2);
+});
+
 test('rejects malformed, oversized and non-private targets and reassembles fragmented TCP frames',() => {
     for (const host of ['127.0.0.1','8.8.8.8','100.128.0.1','192.168.1.999','192.168.1.01','::1','10.0.0.3:22']) {
         assert.equal(lan(host),false);

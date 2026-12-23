@@ -21,7 +21,8 @@ let package = Package(
             .product(name: "RoyalVNCKit", package: "royalvnc")
         ], resources: [.copy("Acknowledgments.txt")]),
         .target(name: "ReachMesh", dependencies: ["ReachCore"]),
-        .target(name: "ReachStorage", dependencies: ["ReachCore"]),
+        .target(name: "ReachStorage", dependencies: ["ReachCore"],
+                linkerSettings: [.linkedLibrary("sqlite3")]),
         .binaryTarget(
             name: "WebRTC",
             url: "https://github.com/stasel/WebRTC/releases/download/159.0.0/WebRTC-M159.xcframework.zip",

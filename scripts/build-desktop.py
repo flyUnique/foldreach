@@ -80,10 +80,11 @@ Description: Foldreach encrypted remote desktop
 Type=Application
 Name=Foldreach
 Name[zh_CN]=Foldreach 远程桌面
-Exec=/opt/foldreach/foldreach
+Exec=/opt/foldreach/foldreach %u
 Icon=foldreach
 Terminal=false
 Categories=Network;RemoteAccess;
+MimeType=x-scheme-handler/foldreach;
 StartupWMClass=Foldreach
 """)
     icon = package / 'usr/share/icons/hicolor/256x256/apps/foldreach.png'

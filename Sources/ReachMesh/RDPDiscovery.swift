@@ -39,7 +39,8 @@ public enum RDPDiscovery {
         response.count >= 7 && response[response.startIndex] == 0x03 &&
             response[response.startIndex + 1] == 0x00 &&
             response[response.startIndex + 2] == 0x00 && response[response.startIndex + 3] >= 0x07 &&
-            response[response.startIndex + 4] == 0x06 && response[response.startIndex + 5] == 0xd0
+            [0x06, 0x0e].contains(response[response.startIndex + 4]) &&
+            response[response.startIndex + 5] == 0xd0
     }
 
     /// Scans validated private IPv4 addresses with a bounded number of

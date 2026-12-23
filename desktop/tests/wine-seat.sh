@@ -40,7 +40,7 @@ close_window() {
 }
 finish() {
     wait "$pid"
-    [[ "$(head -c 6 "$WINEPREFIX/drive_c/profiles/qa/devices/book.fr")" == 'FRD1E:' ]]
+    [[ "$(head -c 6 "$WINEPREFIX/drive_c/profiles/qa/devices/book.db")" == 'FRD1E:' ]]
     if find "$HOME" -iname '*.dmp' | grep -q . ||
         grep -Eiq 'dispatch_exception code[ =]+(0x)?c000001d' /tmp/abi /tmp/runtime.log; then
         report
@@ -59,7 +59,7 @@ if [[ "${VIDEO_ROUNDS:-0}" != 0 ]]; then
         launch
         for i in {1..250}; do
             if ! kill -0 "$pid" 2>/dev/null; then report; exit 1; fi
-            if [[ -s "$WINEPREFIX/drive_c/profiles/qa/devices/book.fr" ]] &&
+            if [[ -s "$WINEPREFIX/drive_c/profiles/qa/devices/book.db" ]] &&
                 xdotool search --onlyvisible --name '^Foldreach$' >/dev/null 2>&1; then break; fi
             sleep .1
         done

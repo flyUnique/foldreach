@@ -26,7 +26,7 @@ if [[ -z "$window" ]]; then
 fi
 sleep 1
 python3 -c "from PIL import ImageGrab;ImageGrab.grab(xdisplay=':94').save('/out/linux.png')"
-find "$HOME/.config" -name 'book.fr' -printf '%m %s bytes\n'
+find "$HOME/.config" -name 'book.db' -printf '%m %s bytes\n'
 xdotool windowactivate "$window" key alt+F4
 for i in $(seq 1 35); do if ! kill -0 "$pid" 2>/dev/null; then break; fi; sleep .1; done
 if kill -0 "$pid" 2>/dev/null; then echo "Did not quit"; exit 1; fi
