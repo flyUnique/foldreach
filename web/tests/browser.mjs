@@ -14,7 +14,7 @@ try {
         page.setDefaultTimeout(5000);
         page.on('pageerror',error => issues.push(error.name));
         page.on('console',msg => { if (msg.type() === 'error') issues.push('console'); });
-        if (native) await shell(page);
+        if (native) await shell(page,...(native===true ? [] : native));
         await page.goto(url);
         await page.getByRole('heading',{name:'工作台',exact:true}).waitFor();
         return page;
@@ -54,6 +54,7 @@ try {
     await narrow.evaluate(() => document.documentElement.style.fontSize='23px');
     await layout(narrow,'large');
     await button(narrow,'已配对设备').click();
+    assert.equal(await button(narrow,'连接局域网主机').count(),0);
     await layout(narrow,'empty');
     await button(narrow,'设置').click();
     await layout(narrow,'settings-large');
@@ -89,6 +90,49 @@ try {
     assert.equal(await button(restored,'从备份恢复').isEnabled(),false);
     await backup.delete();
     await button(page,'工作台').click();
+    for (const platform of ['windows','linux']) {
+        const launches=[];
+        const request=data=>{
+            if(data.op!=='launchProtocol') return;
+            if(data.port===3390) throw Error('unavailable');
+            launches.push([data.protocol,data.route,data.port]);
+            return {protocol:data.protocol,port:data.port};
+        };
+        const client=await ready({viewport:{width:360,height:740}},[request,platform,{rdp:'RDP',vnc:'VNC'}]);
+        await button(client,'已配对设备').click();
+        await button(client,'连接局域网主机').click();
+        const modal=client.getByRole('dialog');
+        await modal.getByLabel('局域网主机地址').fill('8.8.8.8');
+        await button(modal,'打开系统客户端').click();
+        await modal.getByRole('alert').waitFor();
+        assert.equal(launches.length,0);
+        await modal.getByLabel('局域网主机地址').fill('192.168.1.55');
+        await modal.getByLabel('服务端口').fill('3390');
+        await button(modal,'打开系统客户端').click();
+        await modal.getByRole('alert').waitFor();
+        await button(modal,'关闭').click();
+        await client.reload();
+        await button(client,'已配对设备').click();
+        const recent=client.getByRole('region',{name:'已连接主机'});
+        assert.equal(await recent.getByText('192.168.1.55:3390').count(),0);
+        await button(client,'连接局域网主机').click();
+        await modal.getByLabel('局域网主机地址').fill('192.168.1.55');
+        await button(modal,'打开系统客户端').click();
+        await recent.getByText('192.168.1.55:3389').waitFor();
+        await client.reload();
+        await button(client,'已配对设备').click();
+        await layout(client,platform+'-hosts');
+        await button(recent,'连接').click();
+        await client.getByText(/已打开系统客户端并保存主机/).waitFor();
+        assert.deepEqual(launches,Array(2).fill(['rdp',{kind:'lan',address:'192.168.1.55'},3389]));
+        assert.equal(await recent.getByText('192.168.1.55:3389').count(),1);
+        await button(recent,'移除主机 192.168.1.55:3389').click();
+        await client.getByText('还没有已配对设备').waitFor();
+        await client.reload();
+        await button(client,'已配对设备').click();
+        assert.equal(await recent.getByText('192.168.1.55:3389').count(),0);
+        await client.close();
+    }
     const host = await ready({viewport:{width:1060,height:820}},true);
     await layout(host,'desktop');
     await button(host,'开启邀请').click();

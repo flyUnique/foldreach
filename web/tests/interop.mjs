@@ -350,11 +350,16 @@ async function handle({step,port:next,value}) {
         } else if (wechat && step === 'resumeView') await page.goto(clientURL);
         else {
             native?.foreground(true);
+            if (step==='resumeLocked') await button(page,'工作台').click();
             await page.locator('.id-number').waitFor();
             await page.reload();
         }
         await page.locator('.id-number').waitFor();
-        await button(page,step === 'resumeView' ? '仅查看' : '控制').first().click();
+        if (step === 'resumeView') {
+            await button(page,'已配对设备').click();
+            const recent=page.getByRole('region',{name:'已连接主机'});
+            await button(recent,'仅查看').click();
+        } else await button(page,'控制').first().click();
         break;
     case 'challenge': {
         const group = getDiffieHellman('modp14');

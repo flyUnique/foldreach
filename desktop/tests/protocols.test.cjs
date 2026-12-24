@@ -122,17 +122,29 @@ test('macOS Screen Sharing uses the system vnc URL handler', async () => {
     assert.deepEqual(args, ['vnc://192.168.50.8:5900']);
 });
 
-test('RFB and RDP banner probes never authenticate', async () => {
-    const rfb = new EventEmitter();
-    rfb.destroy = () => {};
-    const rdp = new EventEmitter();
-    rdp.destroy = () => {};
-    const connect = socket => () => {
-        process.nextTick(() => socket.emit('data', socket === rfb ? Buffer.from('RFB 003.008\n') : Buffer.from([3, 0, 0, 8])));
-        return socket;
+test('RDP waits for a valid X.224 confirm after the client sends its request', async () => {
+    const socket = new EventEmitter();
+    let closed = false;
+    socket.destroy = () => { closed = true; };
+    socket.write = bytes => {
+        assert.equal(bytes.toString('hex'),'030000130ee000000000000100080003000000');
+        socket.emit('data',Buffer.from([3,0]));
+        socket.emit('data',Buffer.from([0,11,6,0xd0,0,0,0,0,0]));
     };
-    assert.equal(await probeNative({protocol:'vnc',host:'192.168.50.8',port:5900,connect:connect(rfb)}), true);
-    assert.equal(await probeNative({protocol:'rdp',host:'192.168.50.8',port:3389,connect:connect(rdp)}), true);
+    const connect = (_,ready) => { process.nextTick(ready); return socket; };
+    assert.equal(await probeNative({protocol:'rdp',host:'192.168.50.8',port:3389,connect}),true);
+    assert.ok(closed);
+    socket.write = () => socket.emit('data',Buffer.from([3,0,0,11,6,0,0]));
+    await assert.rejects(probeNative({protocol:'rdp',host:'192.168.50.8',port:3389,connect}),/invalid/);
+});
+
+test('a silent service times out and releases its socket', async () => {
+    const socket = new EventEmitter();
+    let closed = false;
+    socket.destroy = () => { closed = true; };
+    await assert.rejects(probeNative({protocol:'vnc',host:'192.168.50.8',port:5900,
+        connect:()=>socket,timeout:5}),/timeout/);
+    assert.ok(closed);
 });
 
 test('banner probes tolerate a split TCP greeting', async () => {

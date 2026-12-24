@@ -14,6 +14,8 @@ public struct DeviceBook: Sendable {
     public fileprivate(set) var paused: Bool
     public fileprivate(set) var profiles = [Data: DeviceProfile]()
     public fileprivate(set) var history = [ConnectionRecord]()
+    /// Last outbound desktop start per paired public key, independent of incoming grants.
+    public fileprivate(set) var connectedHosts = [Data: Date]()
     /// Recently opened native LAN hosts. These records do not confer access.
     public fileprivate(set) var nativeHosts = [NativeHostRecord]()
     public fileprivate(set) var pristine = false
@@ -40,8 +42,17 @@ public actor DeviceStore {
         var paused: Bool
         var profiles: [Data: DeviceProfile]?
         var history: [ConnectionRecord]?
+        var connectedHosts: [Data: Date]?
         var nativeHosts: [NativeHostRecord]?
         var pristine: Bool?
+
+        // Only older books lack the index. An empty saved index means the user removed the shortcuts.
+        var outboundHosts: [Data: Date] {
+            if let connectedHosts { return connectedHosts }
+            let routed = Set(peers.filter { $0.route != nil }.map(\.key))
+            let visits = (history ?? []).filter { !$0.hosting && routed.contains($0.key) }
+            return Dictionary(visits.map { ($0.key, $0.started) }, uniquingKeysWith: max)
+        }
     }
 
     public static let historyLimit = 100
@@ -199,12 +210,27 @@ public actor DeviceStore {
             }
             let peer = book.peers.remove(at: index)
             book.peers.insert(peer, at: 0)
+            if !record.hosting, peer.route != nil {
+                book.connectedHosts[peer.key] = max(record.started, book.connectedHosts[peer.key] ?? .distantPast)
+                if book.connectedHosts.count > Self.historyLimit,
+                   let oldest = book.connectedHosts.min(by: { $0.value < $1.value }) {
+                    book.connectedHosts[oldest.key] = nil
+                }
+            }
             book.history = [record] + book.history.prefix(Self.historyLimit - 1)
         }
     }
 
+    /// Removes only the local shortcut for a verified key. Pairing, history and grants remain intact.
+    public func removeConnectedHost(_ key: Data) throws {
+        try update { $0.connectedHosts[key] = nil }
+    }
+
     public func clearHistory() throws {
-        try update { $0.history.removeAll() }
+        try update {
+            $0.history.removeAll()
+            $0.connectedHosts.removeAll()
+        }
     }
 
     public func pauseHosting(_ paused: Bool) throws {
@@ -220,6 +246,7 @@ public actor DeviceStore {
             book.grants[key] = nil
             book.peers.removeAll { $0.key == key }
             book.profiles[key] = nil
+            book.connectedHosts[key] = nil
             book.history.removeAll { $0.key == key }
         }
     }
@@ -276,6 +303,9 @@ public actor DeviceStore {
               book.history.count <= Self.historyLimit,
               Set(book.history.map(\.id)).count == book.history.count,
               book.history.allSatisfy({ keys.contains($0.key) && $0.started.timeIntervalSinceReferenceDate.isFinite }),
+              book.connectedHosts.count <= Self.historyLimit,
+              Set(book.connectedHosts.keys).isSubset(of: book.peers.filter { $0.route != nil }.map(\.key)),
+              book.connectedHosts.values.allSatisfy({ $0.timeIntervalSinceReferenceDate.isFinite }),
               book.nativeHosts.count <= Self.historyLimit,
               Set(book.nativeHosts.map(\.id)).count == book.nativeHosts.count,
               book.nativeHosts.allSatisfy(\.valid),
@@ -317,7 +347,8 @@ public actor DeviceStore {
         }
         let book = DeviceBook(identity: identity, peers: contents.peers, grants: contents.grants, paused: contents.paused,
                               profiles: contents.profiles ?? [:], history: contents.history ?? [],
-                              nativeHosts: contents.nativeHosts ?? [], pristine: contents.pristine == true)
+                              connectedHosts: contents.outboundHosts, nativeHosts: contents.nativeHosts ?? [],
+                              pristine: contents.pristine == true)
         do {
             try validate(book)
         } catch {
@@ -334,7 +365,8 @@ public actor DeviceStore {
         let contents = try JSONDecoder().decode(Contents.self, from: clear)
         let book = DeviceBook(identity: identity, peers: contents.peers, grants: contents.grants, paused: contents.paused,
                               profiles: contents.profiles ?? [:], history: contents.history ?? [],
-                              nativeHosts: contents.nativeHosts ?? [], pristine: contents.pristine == true)
+                              connectedHosts: contents.outboundHosts, nativeHosts: contents.nativeHosts ?? [],
+                              pristine: contents.pristine == true)
         try validate(book)
         return book
     }
@@ -346,8 +378,8 @@ public actor DeviceStore {
     private func writeDatabase(_ book: DeviceBook) throws {
         try validate(book)
         let contents = Contents(peers: book.peers, grants: book.grants, paused: book.paused,
-                                profiles: book.profiles, history: book.history, nativeHosts: book.nativeHosts,
-                                pristine: book.pristine)
+                                profiles: book.profiles, history: book.history, connectedHosts: book.connectedHosts,
+                                nativeHosts: book.nativeHosts, pristine: book.pristine)
         let encoded: Data
         encoded = try JSONEncoder().encode(contents)
         let box = try AES.GCM.seal(encoded, using: storageKey(book.identity), authenticating: context)

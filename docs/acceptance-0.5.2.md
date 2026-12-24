@@ -510,3 +510,12 @@ Linux、0.5.1、2.5 Mbps 带抖动和丢包的第一轮尝试，在测试进程�
 - HarmonyOS `assembleHap` 在 DevEco SDK 本地环境通过，ArkTS 仍有既有 API 兼容性警告。构建前临时把 web 产物放入 rawfile，未提交构建生成物。没有可用的 HarmonyOS 真机或模拟器，本轮未做设备上的真实 RDB 迁移和并发测量。
 
 当前 Swift 和 Electron 使用 AES-GCM 加密 SQLite 行内容，文件权限为 0600，尚未引入 SQLCipher，因此不能把它表述为 SQLCipher 级别的整库加密。浏览器和微信小程序继续使用 IndexedDB，这是浏览器沙箱约束下的独立存储实现。
+
+### 2026-12-24 已连接主机跨端复测
+
+- Swift 137 项、共享客户端 136 项、桌面壳 55 项、微信 3 项通过。覆盖旧记录回填、私有 IPv4 和端口校验、按公钥或端点去重、重新打开设备簿、删除快捷入口后保留配对及授权、备份排除和损坏记录保护。默认 Python 3.15 在严格警告模式下触发已有测试的加载器弃用警告。改用系统 Python 3.9 执行 `scripts/test-cross.sh` 全部通过，包括桌面 Python 17 项、协调服务 43 项、Go 竞态检测及 Windows/Linux 两种架构的静态检查。
+- macOS Debug 应用、内置 FreeRDP、WebRTC 框架与 iOS 模拟器应用签名检查通过。用本次 Debug 构建临时打包，macOS 在隔离主目录启动后生成私有 SQLite 设备簿，首次启动无监听，正常退出。iOS 27.2 临时模拟器启动并创建设备簿通过。构建 macOS 时部分 Homebrew 动态库报告最低系统版本高于 14.0，未在旧系统复测。
+- Windows 与 Linux 的 x64、ARM64 应用均已完成本地组装。Linux ARM64 容器及 Windows ARM64 Wine 与 Linux 的组合通过局域网直连和强制 TURN，包含从「已连接主机」仅查看、独立申请控制、合成桌面画面和键鼠操作。Linux 双端另验证了删除快捷入口、独立窗口重新建联后恢复入口、重启后重连、暂停和撤权。Wine 仍有已有的 syswow64 提示，两轮转储和崩溃标记均为 0。
+- Android 专用模拟器首次启动旧代码时遇到存储错误，数据库缺少设备表。修正 SQLite 返回结果的读取和加密载荷头写入后，Gradle 单测、lint、Debug、Preview、Release APK 构建与 Preview 签名检查通过。使用新测试数据，强制停止应用后重启，从「已连接主机」建立仅查看会话通过。使用同一模拟器生成的旧文件格式加密样本验证迁移，保留原件和版本号，再次重启可见原快捷入口。既有损坏文件仍保留，不自动重建身份。
+- Android 模拟器、Chrome、移动 Chrome 中的微信网页和使用实际 HAP 资源、ArkTS 桥接及模拟系统服务的鸿蒙客户端均通过与 Swift 合成桌面的直连、从主机记录重连及强制 TURN 测试。鸿蒙 Debug 和 Release HAP 构建、资源比对通过。未在 iOS、Android、鸿蒙、微信或 Windows 真机复测。
+- Windows 和 Linux 系统协议入口使用模拟系统客户端验证成功启动、失败不记录、重启、重连、去重及删除。RDP 首包、分段响应、无效响应和 VNC 超时回收使用合成套接字验证。未在真实 RDP 或 VNC 服务上登录。系统客户端的记录时间仅表示成功打开客户端。

@@ -19,10 +19,10 @@ private struct LegacyRecord: Codable {
     let sealedBook: Data
 }
 
-private func writeLegacyBook(_ identity: Identity, peer: Peer, to folder: URL) throws -> Data {
+private func writeLegacyBook(_ identity: Identity, peer: Peer, to folder: URL, history: [ConnectionRecord] = []) throws -> Data {
     let context = Data("foldreach/device-book/v2".utf8)
     let contents = LegacyContents(peers: [peer], grants: [:], paused: false,
-                                  profiles: [:], history: [], pristine: false)
+                                  profiles: [:], history: history, pristine: false)
     let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: identity.key.rawRepresentation),
                                      salt: identity.publicKey, info: context, outputByteCount: 32)
     let sealed = try AES.GCM.seal(JSONEncoder().encode(contents), using: key, authenticating: context)
@@ -114,4 +114,35 @@ private func writeLegacyBook(_ identity: Identity, peer: Peer, to folder: URL) t
     let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
     #expect(entries.contains { $0.lastPathComponent.hasPrefix("devices-corrupt-") && $0.pathExtension == "db" })
     #expect(!FileManager.default.fileExists(atPath: database.path))
+}
+
+@Test func oldVisitsBecomeOutboundShortcutsOnlyOnce() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let peer = Peer(key: Identity().publicKey, route: .lan("192.168.1.20"))
+    let outbound = ConnectionRecord(key: peer.key, access: .view, hosting: false, automatic: false)
+    let inbound = ConnectionRecord(key: peer.key, access: .view, hosting: true, automatic: false)
+    _ = try writeLegacyBook(Identity(), peer: peer, to: folder, history: [inbound, outbound])
+    let store = DeviceStore(folder: folder)
+    #expect(try await store.load().connectedHosts == [peer.key: outbound.started])
+    try await store.authorize(peer.key, access: .view, route: .lan("192.168.1.10"))
+    try await store.removeConnectedHost(peer.key)
+    let restart = try await DeviceStore(folder: folder).load()
+    #expect(restart.connectedHosts.isEmpty)
+    #expect(restart.peers == [peer] && restart.history.count == 2 && restart.grants[peer.key]?.access == .view)
+    try await store.record(.init(key: peer.key, access: .view, hosting: true, automatic: true))
+    #expect(try await store.load().connectedHosts.isEmpty)
+    let delayed = ConnectionRecord(key: peer.key, access: .view, hosting: false, automatic: false)
+    let recent = ConnectionRecord(key: peer.key, access: .view, hosting: false, automatic: true)
+    try await store.record(recent)
+    try await store.record(delayed)
+    try await store.route(peer.key, to: .mesh("desk.example.org"))
+    let updated = try await store.load()
+    #expect(updated.connectedHosts == [peer.key: recent.started])
+    #expect(updated.peers.first?.route == .mesh("desk.example.org"))
+    try await store.clearHistory()
+    #expect(try await store.load().connectedHosts.isEmpty)
+    try await store.record(.init(key: peer.key, access: .view, hosting: false, automatic: false))
+    try await store.remove(peer.key)
+    #expect(try await store.load().connectedHosts.isEmpty)
 }

@@ -1,5 +1,6 @@
 import { Access, Fault, Identity, Route, access, ensure, fields, from64, shortID, validateRoute } from './protocol';
 import type { Recovery } from './recovery';
+import { NativeEndpoint, NativeHost, endpointID, nativeEndpoint } from './native-protocol';
 
 export interface Grant {
     access: Access;
@@ -21,10 +22,13 @@ export interface Visit {
     ended:'normal'|'interrupted';
 }
 
+function validTime(at:unknown):at is number {
+    return typeof at==='number' && Number.isSafeInteger(at) && at>0 && at<8640000000000;
+}
 function visit(row:unknown):Visit {
     const {device,at,seconds,hosting,mode,path,ended} = fields(row);
     ensure(typeof device==='string' && /^[A-F0-9]{10}$/.test(device) &&
-        typeof at==='number' && Number.isSafeInteger(at) && at>0 && at<8640000000000 &&
+        validTime(at) &&
         typeof seconds==='number' && Number.isSafeInteger(seconds) && seconds>=0 &&
         typeof hosting==='boolean' && (ended==='normal'||ended==='interrupted') &&
         (path==='lan'||path==='relay'||path==='direct'||path==='unknown'));
@@ -53,12 +57,17 @@ export interface Peer {
     route?: Route;
     grant?: Grant;
 }
+const hostLimit = 100;
+interface ConnectedHost { key:string; at:number }
+export type SavedHost = ConnectedHost | NativeHost;
 export interface Book {
     version: 2;
     revision: number;
     seed: string;
     peers: Peer[];
     history: Visit[];
+    connectedHosts: ConnectedHost[];
+    nativeHosts: NativeHost[];
     paused: boolean;
 }
 export interface Store {
@@ -73,6 +82,13 @@ export function sameGrant(a?: Grant, b?: Grant): boolean {
         !!a.managed === !!b.managed && !!a.advertise===!!b.advertise && a.binding===b.binding &&
          !!a.audio === !!b.audio && !!a.display === !!b.display;
 }
+function connected(book:Book, key:string, at:number) {
+    const previous = book.connectedHosts.find(host=>host.key===key);
+    if (previous && previous.at > at) return;
+    book.connectedHosts = [{key,at},...book.connectedHosts.filter(host=>host.key!==key)]
+        .sort((a,b)=>b.at-a.at).slice(0,hostLimit);
+}
+
 function decode(text: string): Book {
     ensure(text.length <= 1048576);
     const raw = fields(JSON.parse(text));
@@ -125,7 +141,42 @@ function decode(text: string): Book {
     });
     const history = raw.version === 2 ? raw.history ?? [] : [];
     ensure(Array.isArray(history) && history.length<=80);
-    return {version:2, revision:raw.revision, seed:identity.privateSeed(),peers,history:history.map(visit),paused:raw.paused};
+    const book:Book = {version:2, revision:raw.revision, seed:identity.privateSeed(),peers,
+        history:history.map(visit),paused:raw.paused,connectedHosts:[],nativeHosts:[]};
+    if (raw.version === 1) return book;
+    if (raw.connectedHosts === undefined) {
+        // Legacy visits only had a short fingerprint. Never guess between two matching peers.
+        const byID = new Map<string,Peer|undefined>();
+        for (const peer of peers) {
+            const id = shortID(peer.key);
+            byID.set(id,byID.has(id) ? undefined : peer);
+        }
+        for (const entry of book.history) {
+            const peer = byID.get(entry.device);
+            if (!entry.hosting && peer?.route) connected(book,peer.key,entry.at);
+        }
+    } else {
+        ensure(Array.isArray(raw.connectedHosts) && raw.connectedHosts.length<=hostLimit);
+        const eligible = new Set(peers.filter(peer=>peer.route).map(peer=>peer.key));
+        book.connectedHosts = raw.connectedHosts.map(row=>{
+            const {key,at} = fields(row);
+            ensure(typeof key==='string' && eligible.delete(key) && validTime(at));
+            return {key,at};
+        });
+    }
+    if (raw.nativeHosts !== undefined) {
+        ensure(Array.isArray(raw.nativeHosts) && raw.nativeHosts.length<=hostLimit);
+        const seen = new Set<string>();
+        book.nativeHosts = raw.nativeHosts.map(row=>{
+            const endpoint = nativeEndpoint(row);
+            const {at} = fields(row);
+            const id = endpointID(endpoint);
+            ensure(!seen.has(id) && validTime(at));
+            seen.add(id);
+            return {...endpoint,at};
+        });
+    }
+    return book;
 }
 
 /** Serialized book mutations. A damaged or newer record is never replaced by a fresh identity. */
@@ -137,7 +188,9 @@ export class DeviceBook {
     get identity(): Identity { return this.local; }
     get peers(): readonly Peer[] { return this.current.peers; }
     get history(): readonly Visit[] { return this.current.history; }
-    get pristine(): boolean { return this.current.revision===1 && !this.peers.length && !this.history.length; }
+    get connectedHosts(): readonly ConnectedHost[] { return this.current.connectedHosts; }
+    get nativeHosts(): readonly NativeHost[] { return this.current.nativeHosts; }
+    get pristine(): boolean { return this.current.revision===1 && !this.peers.length && !this.history.length && !this.nativeHosts.length; }
     get paused(): boolean { return this.current.paused; }
     find(key: string): Peer | undefined { return this.peers.find(peer => peer.key === key); }
 
@@ -146,7 +199,8 @@ export class DeviceBook {
         try {
             const text = await store.read();
             if (text == null) {
-                book.current = {version:2, revision:1, seed:new Identity().privateSeed(), peers:[], history:[], paused:false};
+                book.current = {version:2, revision:1, seed:new Identity().privateSeed(), peers:[], history:[],
+                    nativeHosts:[],connectedHosts:[],paused:false};
                 await store.write(JSON.stringify(book.current),0);
             } else book.current = decode(text);
             book.local = new Identity(from64(book.current.seed,32));
@@ -189,14 +243,32 @@ export class DeviceBook {
         });
     }
 
-    remember(key: string, route?: Route, grant?: Grant): Promise<void> {
+    /** A route denotes a successful outbound desktop. Resumes and auxiliary windows may only refresh a matching peer. */
+    remember(key: string, route?: Route, grant?: Grant, existingOnly = false): Promise<void> {
         ensure(key !== this.identity.key, 'self');
         return this.edit(book => {
             const prior = book.peers.find(p => p.key === key);
+            if (existingOnly) ensure(prior && sameRoute(prior.route,route) && !grant,'unauthorized');
             const entry = { ...prior, key };
             if (route) entry.route = validateRoute(route);
             if (grant) entry.grant = grant;
             book.peers = [entry, ...book.peers.filter(peer => peer.key !== key)];
+            if (route) connected(book,key,Date.now());
+        });
+    }
+    /** Only call after the system accepted the launch. No authentication state is inferred. */
+    rememberNativeHost(target:NativeEndpoint):Promise<void> {
+        return this.edit(book=>{
+            const endpoint = nativeEndpoint(target);
+            const id = endpointID(endpoint);
+            book.nativeHosts = [{...endpoint,at:Date.now()},...book.nativeHosts.filter(h=>endpointID(h)!==id)]
+                .slice(0,hostLimit);
+        });
+    }
+    removeHost(host:SavedHost):Promise<void> {
+        return this.edit(book=>{
+            if ('key' in host) book.connectedHosts = book.connectedHosts.filter(h=>h.key!==host.key);
+            else book.nativeHosts = book.nativeHosts.filter(h=>endpointID(h)!==endpointID(host));
         });
     }
     updateGrant(key: string, grant?: Grant): Promise<void> {
@@ -229,10 +301,11 @@ export class DeviceBook {
             book.history = [visit(entry),...book.history].slice(0,80);
         });
     }
-    clearHistory():Promise<void> { return this.edit(book => { book.history=[]; }); }
+    clearHistory():Promise<void> { return this.edit(book => { book.history=[]; book.connectedHosts=[]; }); }
     remove(key: string): Promise<void> {
         return this.edit(book => {
             book.peers = book.peers.filter(peer => peer.key !== key);
+            book.connectedHosts = book.connectedHosts.filter(host=>host.key!==key);
             book.history = book.history.filter(item=>item.device !== shortID(key));
         });
     }
@@ -243,7 +316,7 @@ export class DeviceBook {
     restore(recovery:Recovery):Promise<void> {
         return this.serialize(async () => {
             const prior=await this.reload();
-            ensure(this.pristine && prior.revision===1 && !prior.peers.length && !prior.history.length &&
+            ensure(this.pristine && prior.revision===1 && !prior.peers.length && !prior.history.length && !prior.nativeHosts.length &&
                 recovery.format==='foldreach-recovery-1' && Array.isArray(recovery.peers),'backup');
             for (const peer of recovery.peers) ensure(Object.keys(fields(peer))
                 .every(k=>['key','name','group','route'].includes(k)),'backup');

@@ -86,8 +86,15 @@ function networkKit(port,ca) {
         async send(data) { this.stream.write(Buffer.from(this.secure ? data : data.data)); }
         async close() { this.stream?.destroy(); }
     }
+    const network={
+        async bindSocket(sock) { assert.ok(sock instanceof Socket); },
+        async getAddressesByName(host) { assert.equal(host,'desk.example.org'); return [{family:1,address:'127.0.0.1'}]; }
+    };
     return {
-        connection:{async getAddressesByName(host) { assert.equal(host,'desk.example.org'); return [{family:1,address:'127.0.0.1'}]; }},
+        connection:{
+            getDefaultNetSync:()=>network, getAllNetsSync:()=>[network],
+            getConnectionPropertiesSync:()=>({linkAddresses:[{address:{address:'10.4.1.3'},prefixLength:24}]})
+        },
         socket:{Protocol:{TLSv13:'TLSv1.3'}, constructTLSSocketInstance:()=>new Socket(true),
             constructTCPSocketInstance:()=>new Socket(false)}
     };
@@ -112,8 +119,9 @@ export async function harmonyShell(page,port,ca) {
             }
         },
         fileIo:{
-            OpenMode:{WRITE_ONLY:2},
+            OpenMode:{READ_ONLY:0,WRITE_ONLY:2,NOFOLLOW:4},
             async open(uri,mode) {
+                if (mode===4 && uri.startsWith('/fixture/')) throw Error('no legacy book');
                 assert.equal(uri,'file://fixture/selected-by-user');
                 assert.equal(mode,2);
                 return {fd:101};
@@ -131,6 +139,8 @@ export async function harmonyShell(page,port,ca) {
     };
     const kits = {
         '@kit.AbilityKit':{},
+        '@kit.InputKit':{KeyCode:{},Button:{},Axis:{}},
+        '@kit.ArkUI':{},
         '@kit.CoreFileKit':fileKit,
         '@kit.ArkData':{relationalStore:fakeStorage()},
         '@kit.ArkTS':{util:{
@@ -138,9 +148,11 @@ export async function harmonyShell(page,port,ca) {
                 encodeToStringSync(value) { return Buffer.from(value).toString('base64'); }
                 decodeSync(text) { return Uint8Array.from(Buffer.from(text,'base64')); }
             },
+            TextDecoder,
             TextEncoder:class { encodeInto(text) { return new TextEncoder().encode(text); } }
         }},
-        '@kit.BasicServicesKit':{deviceInfo:{deviceType:'phone'}},
+        '@kit.BasicServicesKit':{deviceInfo:{deviceType:'phone',sdkApiVersion:25},
+            power:{isActive:()=>true,isScreenOn:async()=>true},screenLock:{isScreenLocked:async()=>false}},
         '@kit.DeviceCertificateKit':{cert:{EncodingFormat:{FORMAT_DER:1}}},
         '@kit.NetworkKit':networkKit(port,ca),
         '@kit.ScanKit':{scanCore:{ScanType:{QR_CODE:1}},scanBarcode:{async startScanForResult() {
@@ -162,7 +174,7 @@ export async function harmonyShell(page,port,ca) {
         const data = assets.get(route.request().url());
         return data ? route.fulfill(data) : route.abort();
     });
-    const bridge = new Bridge({},{
+    const bridge = new Bridge({filesDir:'/fixture'},{
         getUrl:()=>page.url(),
         runJavaScript:async source => {
             const match = /^window\.foldreachReceive\('([A-Za-z0-9+/=]+)'\)$/.exec(source);

@@ -18,6 +18,8 @@ import Testing
     try await origin.authorize(peer.key, access: .control, route: .mesh("test.example.org"),
                                token: UUID().uuidString, allowsLogin: true, managed: true, allowsAudio: true)
     try await origin.record(.init(key: peer.key, access: .control, hosting: true, automatic: true))
+    try await origin.record(.init(key: peer.key, access: .view, hosting: false, automatic: false))
+    try await origin.rememberNativeHost(NativeRemoteEndpoint(kind: .rdp, host: "10.4.1.9"))
     let original = try await origin.load()
     let initial = try await target.load()
     let backup = try await origin.exportBackup(passphrase: passphrase)
@@ -35,6 +37,7 @@ import Testing
     let restored = try await target.importBackup(backup, passphrase: passphrase, replacing: initial.identity.publicKey)
     #expect(original.identity.publicKey == restored.identity.publicKey)
     #expect(restored.peers == original.peers)
+    #expect(restored.connectedHosts.isEmpty && restored.nativeHosts.isEmpty)
     #expect(restored.profiles[peer.key] == DeviceProfile(name: "远程", group: "工作"))
     #expect(!restored.pristine && restored.paused && restored.grants.isEmpty && restored.history.isEmpty)
     try await target.remove(peer.key)

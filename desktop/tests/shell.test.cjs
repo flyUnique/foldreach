@@ -233,7 +233,7 @@ test('restoration is restricted to a pristine store, paused and free of grants',
     const next={...init,revision:2,seed:seed(),paused:true,peers:[{key:seed(),name:'memo'}]};
     store.write(JSON.stringify(init),0);
     for(const patch of [{paused:false},{peers:[{key:seed(),grant:{access:'control'}}]},
-        {version:1},{history:[{}]},{seed:next.seed+'!'}]) {
+        {version:1},{history:[{}]},{connectedHosts:[{}]},{nativeHosts:[{}]},{seed:next.seed+'!'}]) {
         assert.throws(()=>store.write(JSON.stringify({...next,...patch}),1));
         assert.ok(store.read()===JSON.stringify(init));
     }

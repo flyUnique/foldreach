@@ -134,7 +134,7 @@ function HistoryCard({desk}:Props) {
             {history.length>count && <button onClick={()=>setCount(count+10)}>更多记录</button>}
             <button class="quiet danger" onClick={()=>setConfirm(true)}><Trash2 size={16}/>清空记录</button></div>}
         {confirm && <Dialog title="清空本机记录？" close={()=>setConfirm(false)}>
-            <p>此操作只删除连接记录。已配对设备和授权会保留。</p>
+            <p>同时清除 Foldreach 主机快捷入口。配对和授权将保留。</p>
             <button class="danger solid" onClick={()=>{setConfirm(false);void desk.clearHistory();}}>确认清空</button>
         </Dialog>}
     </section>;

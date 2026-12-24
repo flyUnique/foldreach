@@ -145,16 +145,14 @@ async function session(host,viewer,system) {
     await host.getByText('无人值守在线',{exact:true}).waitFor();
     await viewer.locator('.id-number').waitFor();
     stage = system+' view-only resume';
-    if (relay) {
-        await button(viewer,'已配对设备').click();
-        await viewer.getByText('在线',{exact:true}).waitFor();
-        await button(viewer,'工作台').click();
-    }
-    await button(viewer,'仅查看').first().click();
+    await button(viewer,'已配对设备').click();
+    if (relay) await viewer.getByText('在线',{exact:true}).waitFor();
+    await button(viewer.getByRole('region',{name:'已连接主机'}),'仅查看').click();
     await live();
     assert.equal(await button(viewer,'键盘').count(),0);
     await button(host,'停止共享').click();
     await host.getByText('无人值守在线',{exact:true}).waitFor();
+    await button(viewer,'工作台').click();
     await viewer.locator('.id-number').waitFor();
     stage = system+' control resume';
     await button(viewer,'控制').click();

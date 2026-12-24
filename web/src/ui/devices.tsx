@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cable, ChevronRight, CirclePause, Globe2, Monitor, MonitorCheck, MonitorSmartphone, Play, RefreshCw,
     ShieldCheck, Trash2, PanelsTopLeft, Power, PencilLine, Search, FileUp } from 'lucide-preact';
-import { Peer, normalizeMac } from '../core/book';
-import { nativePort, nativeProtocolLabels, type NativeProtocol, validNativePort } from '../core/native-protocol';
+import { Peer, SavedHost, normalizeMac } from '../core/book';
+import { endpointID, nativePort, nativeProtocolLabels, type NativeProtocol, validNativePort } from '../core/native-protocol';
 import type { Permissions } from '../workspace/session';
 import { maxFile, safeFilename } from '../core/transfer';
 import type { Feature } from '../core/features';
@@ -107,30 +107,86 @@ export function AddressEditor({desk,action,peer,close}:Props & {action:Editor;pe
     </Dialog>;
 }
 
-function NativeProtocolDialog({desk,peer,close}:Props & {peer:Peer;close:()=>void}) {
+function NativeProtocolDialog({desk,peer,close}:Props & {peer?:Peer;close:()=>void}) {
     const available = Object.keys(desk.info.protocols ?? {}) as NativeProtocol[];
+    const [address,setAddress] = useState('');
     const [protocol,setProtocol] = useState<NativeProtocol>(available[0] ?? 'vnc');
     const [port,setPort] = useState(String(nativePort(available[0] ?? 'vnc')));
     const [error,setError] = useState(false);
     useEffect(() => { setPort(String(nativePort(protocol))); },[protocol]);
     const submit = () => {
         const value = Number(port);
-        if (!peer.route || peer.route.kind !== 'lan' || !validNativePort(value)) { setError(true); return; }
-        void desk.launchNative(peer,protocol,value).then(close).catch(() => setError(true));
+        if ((peer && peer.route?.kind !== 'lan') || !/^[0-9]{1,5}$/.test(port) || !validNativePort(value)) { setError(true); return; }
+        const host = peer?.route?.address ?? address.trim();
+        setError(false);
+        void desk.launchNative({protocol,host,port:value}).then(close).catch(() => setError(true));
     };
     return <Dialog title="系统远程协议" close={close}>
-        <div class="row callout"><Monitor size={20}/><b class="mono">{shortID(peer.key)}</b>
-            <small>{peer.route?.address}</small></div>
+        {peer ? <div class="row callout"><Monitor size={20}/><b class="mono">{shortID(peer.key)}</b>
+            <small>{peer.route?.address}</small></div> :
+            <label>局域网主机地址<input value={address} inputMode="decimal" autoComplete="off" placeholder="192.168.1.20"
+                onInput={event=>setAddress(event.currentTarget.value)}/></label>}
         {available.length ? <>
             <label>连接方式<select value={protocol} onChange={event=>setProtocol(event.currentTarget.value as NativeProtocol)}>
                 {available.map(item=><option key={item} value={item}>{nativeProtocolLabels[item]}</option>)}
             </select></label>
             <label>服务端口<input inputMode="numeric" value={port} onInput={event=>setPort(event.currentTarget.value)}/></label>
-            <p>系统客户端会单独处理账户、密码和证书。Foldreach 不会读取、保存或转发这些凭据。目标电脑必须已启用对应服务。</p>
+            <p>仅支持私有 IPv4 地址。成功打开系统客户端后，本机会记录主机和端口。账户、密码和证书由系统客户端处理。</p>
             {error && <p class="warning" role="alert">无法启动系统客户端，请检查地址、端口和本机客户端安装。</p>}
-            <button class="primary" onClick={submit}>打开系统客户端</button>
+            <button class="primary" disabled={desk.launching || (!peer && !address.trim())} onClick={submit}>
+                {desk.launching ? '正在打开…' : '打开系统客户端'}</button>
         </> : <p>本机没有发现可用的系统远程客户端。</p>}
     </Dialog>;
+}
+
+function HostRow({desk,host}:Props & {host:SavedHost}) {
+    let name:string, address:string, connect:()=>void|Promise<void>;
+    const native = 'protocol' in host;
+    if (native) {
+        name = nativeProtocolLabels[host.protocol];
+        address = host.host+':'+host.port;
+        connect = ()=>desk.launchNative(host);
+    } else {
+        const peer = desk.book.find(host.key);
+        if (!peer?.route) return null;
+        name = peer.name || shortID(peer.key);
+        address = routeName(peer.route);
+        connect = ()=>desk.connect(peer,'view');
+    }
+    const unavailable = native && !desk.info.protocols?.[host.protocol];
+    const disabled = desk.changing || desk.launching || !desk.info.unlocked;
+    return <div class="device row wrap">
+        <div class="grow">
+            <strong>{name}</strong>
+            <p>{address}</p>
+            <small>{native ? '最近打开' : '最近连接'} · {new Date(host.at).toLocaleString('zh-CN')}</small>
+            {unavailable && <p>请先安装对应的系统客户端。</p>}
+        </div>
+        <div class="row">
+            <button disabled={disabled || unavailable} onClick={()=>act(desk,connect)}>{native ? '连接' : '仅查看'}</button>
+            <button class="icon" disabled={disabled} aria-label={'移除主机 '+address}
+                onClick={()=>act(desk,()=>desk.removeHost(host))}><Trash2 size={18}/></button>
+        </div>
+    </div>;
+}
+
+function ConnectedHosts({desk}:Props) {
+    const [dialog,setDialog]=useState(false);
+    const [expanded,setExpanded]=useState(false);
+    const hosts = [...desk.book.connectedHosts,...desk.book.nativeHosts].sort((a,b)=>b.at-a.at);
+    const canLaunch = Object.keys(desk.info.protocols ?? {}).length>0;
+    if (!canLaunch && !hosts.length) return null;
+    return <section class="card" aria-label="已连接主机">
+        <div class="row wrap title"><MonitorCheck size={20}/><h2 class="grow">已连接主机</h2>
+            {canLaunch && <button disabled={!desk.info.unlocked || desk.launching || desk.changing}
+                onClick={()=>setDialog(true)}>连接局域网主机</button>}</div>
+        <p>{hosts.length ? '移除主机仅删除本机快捷入口，保留配对和授权。' : '连接后会自动保存主机，方便下次访问。'}</p>
+        {(expanded ? hosts : hosts.slice(0,3)).map(host=>
+            <HostRow desk={desk} host={host} key={'key' in host ? host.key : endpointID(host)}/>)}
+        {hosts.length>3 && <button class="quiet" onClick={()=>setExpanded(!expanded)}>
+            {expanded ? '收起' : '查看全部 '+hosts.length+' 台主机'}</button>}
+        {dialog && <NativeProtocolDialog desk={desk} close={()=>setDialog(false)}/>}
+    </section>;
 }
 
 export function StandbyPanel({desk,manage}: Props & {manage?:()=>void}) {
@@ -288,7 +344,8 @@ export function Devices({desk,home}:Props & {home:()=>void}) {
         [peer.name,peer.group,peer.route?.address,shortID(peer.key)].some(value=>value?.toLowerCase().includes(match)));
     return <>
         <StandbyPanel desk={desk}/>
-        <section class="card">
+        <ConnectedHosts desk={desk}/>
+        {(desk.book.peers.length>0 || !desk.book.nativeHosts.length) && <section class="card">
             {desk.book.peers.length ? <>
                 <div class="row title"><Monitor size={20}/><h2 class="grow">已保存 {desk.book.peers.length} 台设备</h2>
                     {desk.book.peers.some(p => p.route?.kind === 'mesh' || p.route && desk.info.discovery) && <button class="quiet" disabled={desk.checking}
@@ -307,6 +364,6 @@ export function Devices({desk,home}:Props & {home:()=>void}) {
                 : <div class="empty stack"><span class="tile"><MonitorSmartphone size={26}/></span><h2>还没有已配对设备</h2>
                     <p>在工作台完成首次连接后，设备会保存在这里。</p>
                     <button onClick={home} class="primary">前往工作台</button></div>}
-        </section>
+        </section>}
         <p class="foot">设备身份保存在本机。清除应用或站点数据后需要重新配对。</p></>;
 }

@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {SaveDialog,LoginItem,canRecover,viewerState,validName}=require('../src/settings.cjs');
+const {ViewerWindows}=require('../src/viewer.cjs');
 
 const fileID='a'.repeat(32),name='样本.bin';
 function folder(t) {
@@ -77,6 +78,21 @@ test('auxiliary window gets only its viewer peer, never inbound grants, addresse
     assert.equal(aux.paused,true);
     assert.deepEqual(aux.history,[]);
     assert.throws(()=>viewerState(book,'other'));
+});
+test('an auxiliary window can only refresh its pinned host while active and unlocked',async()=>{
+    const started=[];
+    let unlocked=true;
+    const viewers=new ViewerWindows({status:()=>({unlocked}),connected:(key,route)=>started.push({key,route})});
+    const unit={key:'paired',route:{kind:'lan',address:'192.168.1.20'}};
+    const report={op:'viewerConnected',key:'other',route:{kind:'lan',address:'192.168.1.21'}};
+    viewers.active.set(unit.key,unit);
+    await viewers.dispatch(unit,report);
+    unlocked=false;
+    await assert.rejects(viewers.dispatch(unit,report));
+    unlocked=true;
+    viewers.active.delete(unit.key);
+    await assert.rejects(viewers.dispatch(unit,report));
+    assert.deepEqual(started,[unit]);
 });
 test('rate limit renderer recovery and never restart after quit, manual stop or bad code',()=>{
     assert.ok(canRecover('crashed',[],10000));

@@ -153,6 +153,12 @@ Apple 工程保留原生 SwiftUI 双目标。新增端复用 TypeScript 会话�
 
 非 Apple 客户端使用独立的 v2 格式，读入 v1 时保留本机种子、公钥列表、每台设备的接入地址、入站权限及暂停开关，缺失的附加权限保持关闭。桌面壳和 Android 将活动记录保存到加密内容 SQLite，第一次读取时保留旧 `book.fr` 或 `devices.fr` 并自动迁移。HarmonyOS 使用系统 S3 加密 RDB，并在没有活动行时检查旧 JSON 文件。各端以递增版本号比较后写入，拒绝未知版本、损坏、重复身份和过期快照。授权仅保存针对该设备对的登记凭据。禁止跨客户端复制设备簿。浏览器和微信控制台仍使用来源绑定的 IndexedDB，这是浏览器沙箱下的独立实现，不伪装成 SQLite。
 
+各端设备簿沿用当前版本，以下主机记录字段均为可选项。旧设备簿可保留原有身份。
+
+- 「已连接主机」中的 Foldreach 快捷入口由 `connectedHosts` 保存，每个已配对的出站公钥关联一个最近进入桌面的时间，最多 100 台。地址和备注始终取自当前设备簿。共享本机、发现服务、改变地址或只进入系统登录界面不会新增记录。旧版出站历史仅在缺少该字段时回填。非 Apple 历史中的短指纹须唯一匹配现有设备，只用于迁移展示，重连仍使用完整公钥。移除快捷入口保留历史。移除配对、清空会话历史时同步清除对应快捷入口。
+- 桌面端的 `nativeHosts` 单独保留最近 100 个系统客户端端点。协议、私有 IPv4、端口构成唯一标识，时间表示最近成功启动客户端。记录没有配对、登录或授权能力。两类快捷入口均不导出到 FRBK01。
+- Android 设备簿的 SQLite 行与迁移前的加密文件沿用同一载荷布局，依次保存版本字节、12 字节初始化向量和含认证标签的密文。读取和写入均使用 Android Keystore，旧行校验失败时停止写入。
+
 | 环境 | 载体与边界 |
 | --- | --- |
 | Windows | 用户数据目录的 `devices/book.db`，旧 `book.fr` 自动迁移。Electron [safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage) 加密 SQLite 行内容并使用事务写入 |
@@ -163,7 +169,7 @@ Apple 工程保留原生 SwiftUI 双目标。新增端复用 TypeScript 会话�
 
 ## 0.5 系统远程协议适配
 
-Foldreach WebRTC 是默认的跨端会话协议。桌面控制端可以对已配对且使用局域网地址的设备额外选择系统协议。原生 macOS 界面始终保留 Windows RDP 入口，开发包会在点击时尝试系统 URI 处理器，Electron 桌面壳按本机发现的客户端显示系统协议。该入口只是受控地启动本机已有的系统客户端，不把 RDP 或 VNC 变成 Foldreach 信令的一部分，也不替共享端开启系统服务。
+Foldreach WebRTC 是默认的跨端会话协议。桌面控制端还可以对私有 IPv4 地址选择系统协议，无需创建 Foldreach 配对。原生 macOS 界面始终保留 Windows RDP 入口，开发包会在点击时尝试系统 URI 处理器，Electron 桌面壳按本机发现的客户端显示系统协议。该入口只是受控地启动本机已有的系统客户端，不把 RDP 或 VNC 变成 Foldreach 信令的一部分，也不替共享端开启系统服务。
 
 | 连接方式 | 控制端客户端 | 默认端口 | 目标端要求 |
 | --- | --- | --- | --- |
@@ -171,9 +177,9 @@ Foldreach WebRTC 是默认的跨端会话协议。桌面控制端可以对已配
 | VNC | Windows TigerVNC/兼容 `vncviewer`，Linux `vncviewer`、`gvncviewer` 或 `remmina` | 5900 | 目标 Linux 或其他系统已运行受信任的 VNC 服务 |
 | Apple 屏幕共享 | macOS 系统 `open vnc://…` | 5900 | 目标 Mac 已按系统设置开启屏幕共享 |
 
-系统协议连接只接受已登记的私有 IPv4 局域网地址。正式 macOS 包包含 FreeRDP 的原生 Cocoa 客户端，启动参数仍使用固定数组，不经过 shell，不接受用户名、密码或证书参数。FreeRDP 自己显示账户、密码和证书提示，Foldreach 不读取这些字段。开发包没有内置客户端时才回退到系统 Microsoft Remote Desktop 或外部 FreeRDP。用户成功打开客户端后，设备页的「已连接主机」会显示并保存该私有端点的最近打开时间，记录与 Foldreach 配对设备分开保存。由于系统客户端启动 API 不提供认证完成回调，这项记录表示用户主动打开了客户端，不等同于系统客户端已经完成账户认证。系统协议连接不会继承 Foldreach 的无人值守授权，也不支持协调服务、TURN、锁屏交接或任意公网地址。撤销 Foldreach 配对不会代替目标系统撤销 RDP/VNC 账户权限，管理员必须在目标系统分别管理。
+系统协议连接只接受私有 IPv4 地址。Electron 仅检查用户指定的单个地址和端口。RDP 先发送固定 X.224 请求并核对响应前缀，VNC 等待 RFB 问候。检查完成或超时后关闭套接字，只有检查成功且本机仍解锁时才可启动客户端。正式 macOS 包包含 FreeRDP 的原生 Cocoa 客户端，启动参数仍使用固定数组，不经过 shell，不接受用户名、密码或证书参数。FreeRDP 自己显示账户、密码和证书提示，Foldreach 不读取这些字段。开发包没有内置客户端时才回退到系统 Microsoft Remote Desktop 或外部 FreeRDP。用户成功打开客户端后，设备页的「已连接主机」会显示并保存该私有端点的最近打开时间，记录与 Foldreach 配对设备分开保存。由于系统客户端启动 API 不提供认证完成回调，这项记录表示用户主动打开了客户端，不等同于系统客户端已经完成账户认证。系统协议连接不会继承 Foldreach 的无人值守授权，也不支持协调服务、TURN、锁屏交接或任意公网地址。撤销 Foldreach 配对不会代替目标系统撤销 RDP/VNC 账户权限，管理员必须在目标系统分别管理。
 
-Android、HarmonyOS、浏览器和微信入口继续使用 Foldreach WebRTC。它们不假设控制端存在 Windows 或 Linux 的系统客户端，也不将任意 TCP 端口暴露给网页或小程序。
+iOS、Android、HarmonyOS、浏览器和微信入口继续使用 Foldreach WebRTC。它们不假设控制端存在 Windows 或 Linux 的系统客户端，也不将任意 TCP 端口暴露给网页或小程序。
 
 ## 0.6 会话协商与设备管理
 

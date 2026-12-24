@@ -209,7 +209,8 @@ async function exercise() {
             return original.apply(this,args);
         };
     });
-    await button(viewer,'仅查看').first().click();
+    await button(viewer,'已配对设备').click();
+    await button(viewer.getByRole('region',{name:'已连接主机'}),'仅查看').click();
     await video();
     await waitUntil(mapped);
     assert.equal(await host.getByRole('heading',{name:'正在共享桌面'}).count(),1);
@@ -228,6 +229,7 @@ async function exercise() {
     assert.equal(await host.locator('.verify').count(),0);
     console.log('PASS fresh view session after a simulated ICE failure, no elevation');
     await button(viewer,'断开').click();
+    await button(viewer,'工作台').click();
     await ready();
     console.log('PASS view-only resume without a new prompt');
     stage='restart both packaged applications';

@@ -194,7 +194,7 @@ function launchNative({ platform = process.platform, protocol, host, port, env =
 
 /**
  * Probe a local protocol endpoint before launching a client. This is a bounded
- * banner check only and never attempts authentication.
+ * check of a single user-selected service and never attempts authentication.
  */
 function probeNative({ protocol, host, port, connect, timeout = 2000 } = {}) {
     const target = endpoint(protocol, host, port);
@@ -204,27 +204,32 @@ function probeNative({ protocol, host, port, connect, timeout = 2000 } = {}) {
     });
     return new Promise((resolve, reject) => {
         let settled = false;
+        let socket;
         const finish = (error, value) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            socket?.destroy();
             if (error) reject(error); else resolve(value);
         };
         const timer = setTimeout(() => finish(Error('timeout')), timeout);
-        let socket;
+        const rdp = target.protocol === 'rdp';
         try {
-            socket = dial({ host: target.host, port: target.port, family: 4 }, () => {});
+            socket = dial({ host: target.host, port: target.port, family: 4 }, () => {
+                // RDP is client-first. Use the same X.224 connection request as ReachMesh.
+                if (rdp && !settled) socket.write(Buffer.from('030000130ee000000000000100080003000000','hex'));
+            });
         } catch { finish(Error('unavailable')); return; }
-        const chunks = [];
-        const minimum = target.protocol === 'rdp' ? 2 : 4;
+        const first = Buffer.alloc(rdp ? 7 : 4);
+        let length = 0;
         socket.on('data', data => {
-            chunks.push(data);
-            const first = Buffer.concat(chunks);
-            if (first.length < minimum) return;
-            const valid = target.protocol === 'rdp'
-                ? first.length >= 2 && first[0] === 3 && first[1] === 0
-                : first.subarray(0, 4).toString('ascii') === 'RFB ';
-            try { socket.destroy(); } catch {}
+            if (settled) return;
+            length += data.copy(first,length);
+            if (length < first.length) return;
+            const valid = rdp
+                ? first[0]===3 && first[1]===0 && first[2]===0 && first[3]>=7 &&
+                    (first[4]===6 || first[4]===14) && first[5]===0xd0
+                : first.equals(Buffer.from('RFB '));
             finish(valid ? undefined : Error('invalid'), valid);
         });
         socket.once('error', () => finish(Error('unavailable')));

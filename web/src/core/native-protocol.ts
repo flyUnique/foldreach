@@ -1,6 +1,27 @@
-import { ensure } from './protocol';
+import { ensure, fields, validateRoute } from './protocol';
 
 export type NativeProtocol = 'rdp' | 'vnc' | 'screenSharing';
+
+export interface NativeEndpoint {
+    protocol: NativeProtocol;
+    host: string;
+    port: number;
+}
+export interface NativeHost extends NativeEndpoint {
+    at: number;
+}
+
+/** Restrict stored and launched endpoints to the same private IPv4 routes as the desktop shell. */
+export function nativeEndpoint(value: unknown): NativeEndpoint {
+    const {protocol,host,port} = fields(value);
+    ensure(typeof host === 'string' && typeof port === 'number' && validNativePort(port));
+    validateRoute({kind:'lan',address:host});
+    return {protocol:nativeProtocol(protocol),host,port};
+}
+
+export function endpointID({protocol,host,port}: NativeEndpoint): string {
+    return protocol + ':' + host + ':' + port;
+}
 
 export const nativeProtocolLabels: Record<NativeProtocol,string> = {
     rdp: 'Windows RDP',

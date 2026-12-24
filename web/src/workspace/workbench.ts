@@ -1,4 +1,4 @@
-import { DeviceBook, Grant, Peer, Visit } from '../core/book';
+import { DeviceBook, Grant, Peer, SavedHost, Visit, sameRoute } from '../core/book';
 import { Access, Invite, Reason, Route, b64, ensure, fingerprint, now, parseInvite, random, reason, shortID, validateRoute } from '../core/protocol';
 import { DeviceInfo, getInfo, invoke, onNative } from '../platform/bridge';
 import { Channel, presence } from './signaling';
@@ -7,7 +7,7 @@ import type { HostPolicy, Permissions } from './session';
 import type { Recovery } from '../core/recovery';
 import { nextAttempt } from './retry';
 import { Invitation, Standby } from './standby';
-import type { NativeProtocol } from '../core/native-protocol';
+import { NativeEndpoint, nativeEndpoint } from '../core/native-protocol';
 
 export class Workbench {
     session?: Session;
@@ -45,6 +45,11 @@ export class Workbench {
             return;
         }
         if (this.info.host) {
+            this.cleanups.push(onNative('viewerConnected',value=>{
+                const {key,route}=value as {key:string;route:Route};
+                if (this.info.unlocked && sameRoute(this.book.find(key)?.route,route))
+                    void this.book.remember(key,route,undefined,true).then(()=>this.changed(),()=>this.error('storage'));
+            }));
             this.cleanups.push(onNative('visit',value=>{
                 const {key,visit}=value as {key:string;visit:Visit};
                 if(this.book.find(key) && visit.device===shortID(key) && !visit.hosting && visit.mode==='view')
@@ -249,12 +254,31 @@ export class Workbench {
         ensure(this.info.windows && this.book.find(key)?.route,'unauthorized');
         await invoke('openWindow',{key});
     }
-    async launchNative(peer: Peer, protocol: NativeProtocol, port: number): Promise<void> {
-        ensure(this.info.protocols?.[protocol] && peer.route?.kind === 'lan','unauthorized');
-        await invoke('launchProtocol',{protocol,route:peer.route,port});
-        this.failure = undefined;
-        this.notice = '已打开系统远程客户端。账户、密码和证书由系统客户端单独管理。';
-        this.changed();
+    launching = false;
+    async launchNative(target: NativeEndpoint): Promise<void> {
+        const {protocol,host,port} = nativeEndpoint(target);
+        ensure(this.info.protocols?.[protocol] && this.info.unlocked && !this.info.auxiliary,'unauthorized');
+        ensure(!this.busy && !this.destroyed && !this.launching,'busy');
+        this.launching = true;
+        this.clearNotice();
+        try {
+            await invoke('launchProtocol',{protocol,route:{kind:'lan',address:host},port});
+            if (this.destroyed || !this.info.unlocked) return;
+            try {
+                await this.book.rememberNativeHost({protocol,host,port});
+                this.notice = '已打开系统客户端并保存主机。请在客户端中完成登录。';
+            } catch {
+                this.notice = '已打开系统客户端，但未能保存主机。请检查本机存储。';
+            }
+        } finally {
+            this.launching = false;
+            this.changed();
+        }
+    }
+    async removeHost(host: SavedHost) {
+        ensure(this.info.unlocked && !this.info.auxiliary && !this.destroyed,'unauthorized');
+        await this.book.removeHost(host);
+        this.clearNotice();
     }
     clearHistory() {
         return this.edit(()=>this.book.clearHistory(),'已清空本机连接记录');

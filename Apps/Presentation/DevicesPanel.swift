@@ -1,6 +1,7 @@
 import SwiftUI
 import ReachCore
 import ReachMesh
+import ReachStorage
 #if os(macOS)
 import AppKit
 #endif
@@ -10,6 +11,7 @@ struct DevicesPanel: View {
     let token: String
     var compact = false
     var showAll: (() -> Void)?
+    @State private var expandedHosts = false
     @State private var removing: Peer?
     @State private var editing: Peer?
     @State private var renaming: Peer?
@@ -60,6 +62,10 @@ struct DevicesPanel: View {
                 Heading(symbol: "desktopcomputer", title: "已配对设备",
                         detail: "已授权的设备在线时可以直接连接。")
             }
+            if !compact && !hosts.isEmpty {
+                Divider()
+                connectedHostsSection
+            }
             if !compact && !candidates.isEmpty {
                 TextField("搜索备注、分组、编号或地址", text: $query)
                     .textFieldStyle(.roundedBorder).autocorrectionDisabled()
@@ -80,7 +86,7 @@ struct DevicesPanel: View {
             #endif
             if devices.isEmpty && !candidates.isEmpty {
                 Button("没有匹配的设备，清除筛选") { query = ""; selectedGroup = "" }
-            } else if devices.isEmpty {
+            } else if devices.isEmpty && hosts.isEmpty {
                 ContentUnavailableView("还没有已配对设备", systemImage: "laptopcomputer.and.iphone",
                                        description: Text("首次连接成功后，设备会显示在这里。"))
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -176,12 +182,6 @@ struct DevicesPanel: View {
                     }
                 }
             }
-            #if os(macOS)
-            if !compact && !model.nativeHosts.isEmpty {
-                Divider()
-                nativeHostsSection
-            }
-            #endif
             if !compact && devices.contains(where: { $0.route != nil }) {
                 Text("在线状态仅作提示。主机若只允许查看，点击「控制」也只能看到画面。")
                     .foregroundStyle(.secondary).font(.callout)
@@ -389,6 +389,72 @@ struct DevicesPanel: View {
         }
     }
 
+    private struct HostShortcut: Identifiable {
+        let id: String
+        let title: String
+        let address: String
+        let symbol: String
+        let date: Date
+        let native: Bool
+        let connect: () -> Void
+        let remove: () -> Void
+    }
+
+    private var hosts: [HostShortcut] {
+        var rows = model.peers.compactMap { peer -> HostShortcut? in
+            guard let date = model.connectedHosts[peer.key], let route = peer.route else { return nil }
+            return HostShortcut(id: peer.key.base64EncodedString(), title: model.label(for: peer.key),
+                                address: "\(route.label) · \(route.address)", symbol: "desktopcomputer",
+                                date: date, native: false,
+                                connect: { model.join(peer, secret: nil, mode: .view) },
+                                remove: { Task { await model.removeConnectedHost(peer) } })
+        }
+        #if os(macOS)
+        rows += model.nativeHosts.map { host in
+            let endpoint = host.endpoint
+            return HostShortcut(id: host.id, title: nativeHostTitle(endpoint.kind),
+                                address: "\(endpoint.host):\(endpoint.port)", symbol: nativeHostIcon(endpoint.kind),
+                                date: host.lastConnected, native: true,
+                                connect: { openNativeEndpoint(endpoint) },
+                                remove: { Task { _ = await model.removeNativeHost(host) } })
+        }
+        #endif
+        return rows.sorted { $0.date > $1.date }
+    }
+
+    private var connectedHostsSection: some View {
+        let rows = hosts
+        return VStack(alignment: .leading, spacing: 12) {
+            Heading(symbol: "clock.arrow.circlepath", title: "已连接主机",
+                    detail: "移除主机仅删除本机快捷入口，保留配对和授权。")
+            ForEach(rows.prefix(expandedHosts ? rows.count : 3)) { host in
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) :
+                    AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(host.title, systemImage: host.symbol).font(.subheadline.weight(.medium))
+                        Text(verbatim: host.address).font(.system(.caption, design: .monospaced))
+                        Text("\(host.native ? "最近打开" : "最近连接") · \(host.date, format: .dateTime.year().month().day().hour().minute())")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Button(host.native ? "连接" : "仅查看", action: host.connect)
+                            .buttonStyle(.bordered).tint(.reach)
+                        Button(role: .destructive, action: host.remove) {
+                            Image(systemName: "trash").padding(5)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("移除主机 \(host.address)")
+                    }.disabled(model.changing || model.locked || model.suspended)
+                }
+            }
+            if rows.count > 3 {
+                Button(expandedHosts ? "收起" : "查看全部 \(rows.count) 台主机") { expandedHosts.toggle() }
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+
     #if os(macOS)
     private func openScreenSharing(_ route: Route) {
         guard case .lan(let address) = route,
@@ -425,40 +491,6 @@ struct DevicesPanel: View {
             openNativeEndpoint(endpoint)
         case .foldreach:
             break
-        }
-    }
-
-    @ViewBuilder
-    private var nativeHostsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Heading(symbol: "clock.arrow.circlepath", title: "已连接主机",
-                    detail: "系统协议连接保存在本机，不会创建 Foldreach 配对授权。")
-            ForEach(model.nativeHosts) { host in
-                HStack(spacing: 12) {
-                    Image(systemName: nativeHostIcon(host.endpoint.kind))
-                        .foregroundStyle(Color.reach)
-                        .frame(width: 30, height: 30)
-                        .background(Color.reach.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(nativeHostTitle(host.endpoint.kind)).font(.subheadline.weight(.medium))
-                        Text("\(host.endpoint.host):\(host.endpoint.port)")
-                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                        Text("最近连接：\(host.lastConnected, format: .dateTime.year().month().day().hour().minute())")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("连接") { openNativeEndpoint(host.endpoint) }
-                        .buttonStyle(.bordered).tint(.reach)
-                    Button(role: .destructive) {
-                        Task { _ = await model.removeNativeHost(host) }
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("移除主机 \(host.endpoint.host)")
-                }
-                if host.id != model.nativeHosts.last?.id { Divider() }
-            }
         }
     }
 

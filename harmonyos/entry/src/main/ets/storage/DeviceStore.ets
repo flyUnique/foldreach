@@ -4,13 +4,15 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 
 interface SavedPeer { grant?: Object }
-interface RecoveryBook { peers: SavedPeer[]; paused: boolean }
+interface RecoveryBook { peers: SavedPeer[]; paused: boolean; connectedHosts?: Object[]; nativeHosts?: Object[] }
 
 function isFirstRecovery(old: string, next: string, previous: number): boolean {
     if (previous !== 1) return false;
     const before = JSON.parse(old) as RecoveryBook;
     const after = JSON.parse(next) as RecoveryBook;
     return before.peers.length === 0 && after.paused === true &&
+        !before.connectedHosts?.length && !after.connectedHosts?.length &&
+        !before.nativeHosts?.length && !after.nativeHosts?.length &&
         after.peers.every((peer: SavedPeer) => peer.grant === undefined);
 }
 

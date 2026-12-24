@@ -120,6 +120,7 @@ async function handle(data) {
         if (!status().unlocked) throw Error('permission');
         if (typeof data.protocol !== 'string' || !data.route || data.route.kind !== 'lan') throw Error('invalid');
         await probeNative({protocol:data.protocol,host:data.route.address,port:data.port});
+        if (!status().unlocked) throw Error('permission');
         return launchNative({platform:process.platform,protocol:data.protocol,host:data.route.address,port:data.port});
     case 'discover':
         if(!status().unlocked) throw Error('permission');
@@ -222,7 +223,9 @@ async function start() {
             buttonLabel:'保存为新文件',properties:['createDirectory','showOverwriteConfirmation','dontAddToRecent']});
         return result.canceled?null:result.filePath;
     });
-    viewers=new ViewerWindows({create:createWindow,book,url,platform,status,visited:(key,visit)=>emit('visit',{key,visit})});
+    viewers=new ViewerWindows({create:createWindow,book,url,platform,status,
+        connected:(key,route)=>emit('viewerConnected',{key,route}),
+        visited:(key,visit)=>emit('visit',{key,visit})});
     try {
         updater=require('./update.cjs').createUpdater({...require('./update-config.json'),
             version:app.getVersion(),build:require('./package.json').build,directory:path.join(app.getPath('userData'),'updates')});

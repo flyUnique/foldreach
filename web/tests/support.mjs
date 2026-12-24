@@ -25,11 +25,11 @@ export async function site() {
     return {server,url:'http://127.0.0.1:'+server.address().port};
 }
 export const button = (page,name) => page.getByRole('button',{name,exact:true});
-export async function shell(page,io,platform='linux') {
+export async function shell(page,io,platform='linux',protocols) {
     let book = null;
     await page.exposeBinding('nativeRequest',async (_,data) => {
         if (data.op === 'info') return {host:platform === 'linux' || platform === 'windows',addresses:['192.168.10.40'],
-            platform,camera:false,canControl:true,unlocked:true};
+            platform,camera:false,canControl:true,unlocked:true,protocols};
         if (data.op === 'readBook') return book;
         if (data.op === 'writeBook') { book = data.book; return null; }
         if (data.op === 'status') return;

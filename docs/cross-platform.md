@@ -52,9 +52,17 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - 跨网设备可以刷新在线状态。启用[集中管理](control-center.md)后，协调服务可进一步限制本机授权。策略复核失败时，受管会话会结束。管理中心无法替代本机撤销授权。
 - 网络短暂中断时，双方已协商重连的普通无人值守桌面会重新校验原设备，原先仅查看的连接不会变成控制。临时邀请、锁屏登录、拒绝、主动断开和撤权不触发该流程。
 
+## 已连接主机
+
+打开「已配对设备」即可找到「已连接主机」。列表按最近使用时间排列，默认展示前三台，更多主机可展开查看。记录仅保存在当前设备或浏览器站点，各端独立维护。
+
+- 局域网和跨网 Foldreach 会话进入桌面后，按对端公钥更新最近连接时间。点「仅查看」会使用设备当前地址重新验证身份和授权。要请求控制，请在下方的设备卡片中选择「控制」。
+- 系统客户端成功打开后，按协议、私有地址和端口更新最近打开时间。点「连接」可再次打开相同客户端。客户端启动成功后仍需完成系统登录。
+- 点击主机旁的移除按钮，只删除这一条快捷入口。清空 Foldreach 会话记录会同时清除对应的 Foldreach 快捷入口。系统协议主机可单独移除。设备配对和授权均保留。
+
 ## 系统协议连接
 
-桌面控制端的设备卡片会显示「系统协议」。原生 macOS 界面在局域网设备上始终保留「Windows RDP」入口，Electron 桌面壳在发现可用系统客户端后显示「系统协议」。选择已配对的局域网设备，再选择协议和端口即可打开系统客户端。Foldreach 只使用该设备簿中的私有地址来限制入口，系统客户端随后独立完成身份认证和证书检查。
+Windows 和 Linux 检测到可用系统客户端后，可从「已连接主机」点「连接局域网主机」，输入单个私有 IPv4 地址并选择协议和端口。已有 Foldreach 配对的局域网设备也可以直接从设备卡片选择「系统协议」。macOS 可在「局域网设备」中发现并打开服务。账户认证和证书检查由各自的客户端完成。
 
 - Windows 控制端使用系统 `mstsc.exe` 连接 Windows RDP，目标端口默认为 `3389`。
 - Linux 控制端按安装情况使用 `xfreerdp`、`wlfreerdp`、`vncviewer`、`gvncviewer` 或 `remmina`。RDP 默认 `3389`，VNC 默认 `5900`。
@@ -62,7 +70,7 @@ sudo apt install "./dist/linux/foldreach_0.5.2_$(dpkg --print-architecture).deb"
 - macOS 控制端连接 Windows 时优先使用 Foldreach 包内的 FreeRDP 原生 Cocoa 客户端。原生 SwiftUI 开发包和 Electron 桌面壳都支持这条入口。桌面壳可将 `MacFreeRDP.app` 放在 Electron `resources/mfreerdp.app`，或通过 `FOLDREACH_FREERDP_APP` 指定路径。开发包未携带该组件时，原生端会尝试 Launch Services 的 `rdp://` 处理器，桌面壳会检测 Microsoft Remote Desktop、Windows App、PATH 和常见 Homebrew 路径中的 `xfreerdp`、`xfreerdp3`，最后保留 `open rdp://` 的入口并在缺少处理器时提示。
 - macOS「已配对设备」页提供手动「扫描局域网」入口。页面打开时不会扫描本机私有 IPv4 子网，用户点击后才识别 Foldreach Bonjour、Windows RDP 和 VNC 服务。未配对 Foldreach 设备显示「待配对」，RDP 与 VNC 主机显示临时连接卡片。发现过程不建立 Foldreach 配对、不写入设备簿、不读取账户密码，默认覆盖最大 `/16` 网段。网络隔离、主机防火墙丢弃连接或本地网络权限会影响结果。需要扫描新上线的设备时再次点击「重新扫描」。
 - 目标端必须由管理员提前启用服务、账户和防火墙。Foldreach 不自动开启 RDP、VNC 或屏幕共享，也不会保存系统账户密码。
-- 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
+- 系统协议不经过 Foldreach 协调服务和 TURN，不能用于 `mesh` 地址。iOS、浏览器、微信、Android 和 HarmonyOS 继续使用 Foldreach WebRTC。
 
 这个入口与 Foldreach 远程控制会话分开计时和授权。它不会把系统账户权限写入设备簿，也不会因为 Foldreach 撤销配对而撤销目标系统账户。完成连接后请在目标系统的 RDP、VNC 或屏幕共享设置中检查会话和账户权限。
 

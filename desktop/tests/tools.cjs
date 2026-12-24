@@ -70,6 +70,10 @@ async function preferences(viewer) {
     await modal.getByLabel('设备名称').fill('共享电脑');
     await modal.getByLabel('分组').fill('工作室');
     await button(modal,'保存资料').click();
+    const shortcuts=viewer.getByRole('region',{name:'已连接主机'});
+    await shortcuts.getByText('共享电脑',{exact:true}).waitFor();
+    await shortcuts.getByRole('button',{name:/^移除主机/}).click();
+    await shortcuts.getByText('共享电脑',{exact:true}).waitFor({state:'detached'});
     await viewer.getByText('共享电脑',{exact:true}).waitFor();
     await viewer.getByLabel('搜索设备').fill('missing');
     await viewer.getByText('没有符合条件的设备').waitFor();
@@ -87,6 +91,7 @@ async function secondary(viewer) {
     const extra=await page;
     extra.setDefaultTimeout(14000);
     await extra.waitForFunction(()=>document.querySelector('video')?.videoWidth>0);
+    await viewer.getByRole('region',{name:'已连接主机'}).getByText('共享电脑',{exact:true}).waitFor();
     assert.equal(await button(extra,'键盘').count(),0);
     await button(extra,'会话工具').click();
     assert.equal(await button(extra,'选择文件').count(),0);

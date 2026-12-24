@@ -6,8 +6,8 @@ const {viewerState}=require('./settings.cjs');
 // These windows can only view the peer chosen in the main window. They have no listener,
 // native input, media source, book mutation, file-save or system integration capabilities.
 class ViewerWindows {
-    constructor({create,book,url,platform,status,visited}) {
-        Object.assign(this,{create,book,url,platform,status,visited});
+    constructor({create,book,url,platform,status,connected,visited}) {
+        Object.assign(this,{create,book,url,platform,status,connected,visited});
         this.active=new Map();
     }
     closeAll() {
@@ -69,6 +69,8 @@ class ViewerWindows {
             if(data.route?.address!==route.address || data.route.kind!==route.kind) throw Error('permission');
             return network.open({socket:data.socket,route});
         case 'write':case 'close':return network[data.op](data);
+        case 'viewerConnected':
+            this.connected(unit.key,route);return;
         case 'visit':
             if(!data.visit || data.visit.hosting!==false || data.visit.mode!=='view') throw Error('invalid');
             this.visited(unit.key,data.visit);return;

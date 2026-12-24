@@ -121,16 +121,13 @@ final class IdentityVault {
 
     private void writeDatabase(String clear,long previous,boolean checkPrevious) throws Exception {
         long nextRevision = revision(clear);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE,secret(true));
-        cipher.updateAAD(CONTEXT);
-        byte[] body = cipher.doFinal(clear.getBytes(StandardCharsets.UTF_8));
-        if (cipher.getIV().length != 12) throw new IOException("storage");
         File database = databaseFile();
         SQLiteDatabase store = SQLiteDatabase.openOrCreateDatabase(database, null);
-        Os.chmod(database.getPath(),0600);
         try {
-            store.execSQL("PRAGMA journal_mode=DELETE");
+            Os.chmod(database.getPath(),0600);
+            try (Cursor mode = store.rawQuery("PRAGMA journal_mode=DELETE", null)) {
+                if (!mode.moveToFirst() || !"delete".equalsIgnoreCase(mode.getString(0))) throw new IOException("storage");
+            }
             store.execSQL("CREATE TABLE IF NOT EXISTS device_book (id INTEGER PRIMARY KEY, rev INTEGER NOT NULL, body BLOB NOT NULL)");
             store.beginTransaction();
             String old = null;
@@ -139,10 +136,22 @@ final class IdentityVault {
             }
             if (checkPrevious && (old == null ? 0 : revision(old)) != previous) throw new IOException("storage");
             if (nextRevision != previous + 1 && checkPrevious) throw new IOException("storage");
-            SQLiteStatement statement = store.compileStatement("INSERT OR REPLACE INTO device_book(id, rev, body) VALUES(1, ?, ?)");
-            statement.bindLong(1,nextRevision);
-            statement.bindBlob(2,body);
-            statement.executeInsert();
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE,secret(old == null && previous == 0));
+            cipher.updateAAD(CONTEXT);
+            byte[] encrypted = cipher.doFinal(clear.getBytes(StandardCharsets.UTF_8));
+            byte[] iv = cipher.getIV();
+            if (iv.length != 12) throw new IOException("storage");
+            // Keep the same version + IV + authenticated ciphertext layout as decrypt() and devices.fr.
+            byte[] body = new byte[1 + iv.length + encrypted.length];
+            body[0] = 1;
+            System.arraycopy(iv,0,body,1,iv.length);
+            System.arraycopy(encrypted,0,body,1 + iv.length,encrypted.length);
+            try (SQLiteStatement statement = store.compileStatement("INSERT OR REPLACE INTO device_book(id, rev, body) VALUES(1, ?, ?)")) {
+                statement.bindLong(1,nextRevision);
+                statement.bindBlob(2,body);
+                statement.executeInsert();
+            }
             store.setTransactionSuccessful();
         } finally {
             if (store.inTransaction()) store.endTransaction();

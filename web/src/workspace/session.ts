@@ -6,6 +6,7 @@ import { LiveTools } from './live';
 import { DeviceBook, Grant, Peer } from '../core/book';
 import { Access, Fault, Fields, Input, Reason, Route, access, ensure, limit, message, reason, turn, validInput } from '../core/protocol';
 import { Desktop, Dimensions, size } from '../platform/desktop';
+import { invoke } from '../platform/bridge';
 import { LoginClient } from '../platform/login';
 import { Media } from '../platform/media';
 import { Channel, join, policyCheck } from './signaling';
@@ -286,9 +287,13 @@ export class Session {
             await this.media.publish(track);
         }
         this.check();
-        if (!this.automatic && !this.owner.info?.auxiliary) await this.owner.book.remember(this.key,this.hosting ? undefined : this.route,this.save);
-        this.check();
         ensure(this.dimensions);
+        if (this.owner.info?.auxiliary) {
+            await invoke('viewerConnected');
+        } else if (!(this.hosting && this.automatic)) {
+            await this.owner.book.remember(this.key,this.hosting ? undefined : this.route,this.save,this.automatic);
+        }
+        this.check();
         const media=this.media;
         if(!this.extras.includes('transfer')) this.stagedFile=undefined;
         this.tools=new LiveTools(this.hosting,this.extras,{

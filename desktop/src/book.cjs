@@ -11,7 +11,8 @@ function parse(text) {
     requireValid((book.version === 1 || book.version === 2) && Number.isSafeInteger(book.revision) && book.revision > 0 &&
         typeof book.seed === 'string' && Buffer.from(book.seed,'base64').length === 32 && Array.isArray(book.peers));
     requireValid(Buffer.from(book.seed,'base64').toString('base64')===book.seed && typeof book.paused==='boolean' &&
-        (book.version===1 || Array.isArray(book.history)));
+        (book.version===1 || Array.isArray(book.history)) &&
+        [book.nativeHosts,book.connectedHosts].every(list=>list===undefined || (Array.isArray(list) && list.length<=100)));
     return book;
 }
 
@@ -95,6 +96,7 @@ class BookStore {
         requireValid(!before || after.version >= before.version);
         if (before && before.seed !== after.seed) {
             requireValid(previous === 1 && before.peers.length === 0 && !before.history?.length &&
+                !before.nativeHosts?.length && !after.nativeHosts?.length && !before.connectedHosts?.length && !after.connectedHosts?.length &&
                 after.version === 2 && after.paused && after.history.length === 0 &&
                 after.peers.every(peer => peer && typeof peer.key === 'string' &&
                     Object.keys(peer).every(key => ['key','route','name','group'].includes(key))));

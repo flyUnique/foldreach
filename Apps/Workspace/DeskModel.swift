@@ -24,10 +24,11 @@ final class DeskModel {
     private(set) var peers: [Peer] = []
     private(set) var viewers = [UUID: DeskModel]()
     private(set) var watchedKey: Data?
-    @ObservationIgnored private var recorded: ((ConnectionRecord) -> Void)?
+    @ObservationIgnored private var recorded: ((ConnectionRecord, [Data: Date]) -> Void)?
     private(set) var grants: [Data: HostGrant] = [:]
     private(set) var profiles = [Data: DeviceProfile]()
     private(set) var history = [ConnectionRecord]()
+    private(set) var connectedHosts = [Data: Date]()
     private(set) var nativeHosts = [NativeHostRecord]()
     private(set) var hasBackup = false
     private(set) var pristine = false
@@ -77,6 +78,7 @@ final class DeskModel {
         pristine = book.pristine
         profiles = book.profiles
         history = book.history
+        connectedHosts = book.connectedHosts
         nativeHosts = book.nativeHosts
     }
 
@@ -183,7 +185,7 @@ final class DeskModel {
             let book = try await store.load()
             guard current === session, !Task.isCancelled else { return }
             try apply(book)
-            recorded?(record)
+            recorded?(record, book.connectedHosts)
         } catch {
             guard current === session, !Task.isCancelled else { return }
             if current.automatic {
@@ -394,6 +396,11 @@ final class DeskModel {
         return await edit { try await store.removeNativeHost(host.id) }
     }
 
+    func removeConnectedHost(_ peer: Peer) async {
+        guard !changing, !suspended, !locked, peers.contains(peer) else { return }
+        _ = await edit { try await store.removeConnectedHost(peer.key) }
+    }
+
     func exportBackup(_ passphrase: String) async -> Data? {
         guard !changing, !suspended, !locked, session == nil else { return nil }
         changing = true
@@ -546,9 +553,10 @@ extension DeskModel {
         viewer.peers = [peer]
         viewer.profiles = profiles
         viewer.connect = connect
-        viewer.recorded = { [weak self] record in
+        viewer.recorded = { [weak self] record, hosts in
             guard let self, self.peers.contains(peer), !self.history.contains(where: { $0.id == record.id }) else { return }
             self.history = [record] + self.history.prefix(DeviceStore.historyLimit - 1)
+            self.connectedHosts = hosts
         }
         let id = UUID()
         viewers[id] = viewer

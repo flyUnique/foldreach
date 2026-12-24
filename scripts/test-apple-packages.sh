@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT
 
 check_book() {
-    local pid="$1" data="$2/Library/Application Support/Foldreach/devices-v2.json"
+    local pid="$1" data="$2/Library/Application Support/Foldreach/devices.db"
     for attempt in {1..80}; do
         kill -0 "$pid"
         if [[ -s "$data" ]]; then break; fi

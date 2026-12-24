@@ -81,6 +81,6 @@ struct HistoryPanel: View {
         }
         .confirmationDialog("清除本机的所有连接记录？", isPresented: $clear, titleVisibility: .visible) {
             Button("清除记录", role: .destructive) { Task { await model.clearHistory() } }
-        } message: { Text("已配对设备和授权将保留。") }
+        } message: { Text("同时清除 Foldreach 主机快捷入口。配对和授权将保留。") }
     }
 }
