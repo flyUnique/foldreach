@@ -66,7 +66,8 @@ private func showTestFrames(_ session: Session, on screen: TestScreen, to runner
         try await Task.sleep(for: .milliseconds(150))
         #expect(screen.inputs.isEmpty)
     }
-    #expect(session.relayed == (ProcessInfo.processInfo.environment["FOLDREACH_TEST_CERT"] != nil))
+    let env = ProcessInfo.processInfo.environment
+    #expect(session.relayed == (env["FOLDREACH_TEST_CERT"] != nil && env["FOLDREACH_ID_DIRECT"] != "1"))
 }
 
 @MainActor
@@ -161,20 +162,31 @@ private func appleHost(_ runner: Wire) async throws {
 }
 
 @MainActor
-private func browserHost(_ runner: Wire) async throws {
+private func browserHost(_ runner: Wire, certificate: Data? = nil) async throws {
     try await Step("share").send(runner)
     let first = try await Step.read(runner)
     guard let value = first.value else { throw ReachError.invalid }
-    let invite = try Invite.parse(value)
     let identity = Identity()
+    var pinned: Data?
     for attempt in 0..<2 {
         let ready = try await (attempt == 0 ? first : Step.read(runner))
-        let port = try #require(ready.port)
-        let viewer = Session(desktop: nil)
+        let viewer = Session(desktop: nil, makeMedia: fixtureMedia)
         defer { viewer.stop() }
-        viewer.begin {
-            try await Mesh.request(Wire("127.0.0.1", port: port), identity: identity, host: invite.host,
-                                   secret: attempt == 0 ? invite.secret : nil, mode: .control)
+        viewer.begin { [pinned] in
+            if let certificate {
+                let wire = try testSocket(certificate)
+                if let pinned {
+                    let pair = try identity.pairID(with: pinned, hosting: false)
+                    _ = try await Mesh.register(wire, host: pinned, token: nil, pair: pair, ready: {})
+                    return try await Mesh.request(wire, identity: identity, host: pinned, secret: nil,
+                                                  mode: .control, mesh: true)
+                }
+                return try await Mesh.joinByID(wire, identity: identity, deviceID: value, mode: .control)
+            }
+            let invite = try Invite.parse(value)
+            let port = try #require(ready.port)
+            return try await Mesh.request(Wire("127.0.0.1", port: port), identity: identity, host: invite.host,
+                                          secret: attempt == 0 ? invite.secret : nil, mode: .control)
         }
         if attempt == 0 {
             try await waitFor(.verify, on: viewer)
@@ -182,6 +194,8 @@ private func browserHost(_ runner: Wire) async throws {
             viewer.confirm(.control)
         }
         try await waitFor(.live, on: viewer)
+        if let pinned { #expect(viewer.remoteKey == pinned) }
+        pinned = viewer.remoteKey
         #expect(viewer.automatic == (attempt == 1))
         try #require(viewer.access == .control)
         let track = try #require(viewer.media?.track)
@@ -202,21 +216,35 @@ private func browserHost(_ runner: Wire) async throws {
 }
 
 @MainActor
+private func fixtureMedia(_ host: Bool, _ account: ICE?) throws -> Media {
+    let env = ProcessInfo.processInfo.environment
+    if env["FOLDREACH_TEST_CERT"] == nil { return try Media(host: host, ice: nil) }
+    let forced = env["FOLDREACH_ID_DIRECT"] != "1"
+    guard let account, account.relayOnly == forced else { throw ReachError.invalid }
+    return try Media(host: host, ice: ICE(server: "127.0.0.1", user: account.user,
+                                         password: account.password, relayOnly: forced))
+}
+
+@MainActor
 private func crossRelay(_ runner: Wire, certificate: Data, token: String) async throws {
     let identity = Identity()
     let invite = Invite(host: identity.publicKey, route: .mesh("desk.example.org"))
     let screen = TestScreen()
     let desktop = InteropDesktop(screen)
-    let session = Session(desktop: desktop, makeMedia: { host, account in
-        guard let account, account.relayOnly else { throw ReachError.invalid }
-        return try Media(host: host, ice: ICE(server: "127.0.0.1", user: account.user, password: account.password, relayOnly: true))
-    })
+    let session = Session(desktop: desktop, makeMedia: fixtureMedia)
     defer { session.stop() }
     session.begin {
-        let (wire, ice) = try await Mesh.register(testSocket(certificate), host: identity.publicKey, token: token) {
-            try? await Step("invite", value: try invite.encoded()).send(runner)
+        let byID = ProcessInfo.processInfo.environment["FOLDREACH_ID_TEST"] == "1"
+        let ticket = Ticket(invite: invite, known: [], allowsDeviceID: byID)
+        let (wire, ice) = try await Mesh.register(testSocket(certificate), host: identity.publicKey,
+                                                 token: token, allowsDeviceID: byID) {
+            if byID {
+                try? await Step("deviceID", value: Peer(key: identity.publicKey, route: nil).id).send(runner)
+            } else {
+                try? await Step("invite", value: try invite.encoded()).send(runner)
+            }
         }
-        return try await Mesh.accept(wire, identity: identity, ticket: Ticket(invite: invite, known: []), ice: ice)
+        return try await Mesh.accept(wire, identity: identity, ticket: ticket, ice: ice)
     }
     try await waitFor(.verify, on: session)
     try await Step("verify", value: session.code).send(runner)
@@ -234,7 +262,12 @@ func crossClientWebRTC() async throws {
     let runner = try Wire("127.0.0.1", port: port)
     defer { runner.close() }
     if let file = environment["FOLDREACH_TEST_CERT"], let token = environment["HOST_TOKEN"] {
-        try await crossRelay(runner, certificate: Data(contentsOf: URL(fileURLWithPath: file)), token: token)
+        let certificate = try Data(contentsOf: URL(fileURLWithPath: file))
+        try await crossRelay(runner, certificate: certificate, token: token)
+        if environment["FOLDREACH_ID_TEST"] == "1", environment["FOLDREACH_ANDROID"] != "1",
+           environment["FOLDREACH_CLIENT", default: "browser"] == "browser" {
+            try await browserHost(runner, certificate: certificate)
+        }
     } else {
         try await appleHost(runner)
         if environment["FOLDREACH_ANDROID"] != "1", environment["FOLDREACH_CLIENT", default: "browser"] == "browser" {

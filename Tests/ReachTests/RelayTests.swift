@@ -22,13 +22,14 @@ func testSocket(_ certificate: Data) throws -> Wire {
     return Wire(NWConnection(host: "127.0.0.1", port: 46173, using: NWParameters(tls: tls)))
 }
 
-enum RelayFlow: CaseIterable, Sendable { case manual, unattended, locked, mobileSession }
+enum RelayFlow: CaseIterable, Sendable { case manual, deviceID, unattended, locked, mobileSession }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["FOLDREACH_TEST_CERT"] != nil),
       .serialized, arguments: RelayFlow.allCases)
 @MainActor
 func coordinatedTURN(flow: RelayFlow) async throws {
-    let unattended = flow != .manual
+    let byID = flow == .deviceID
+    let unattended = flow != .manual && !byID
     let env = ProcessInfo.processInfo.environment
     let certificate = try Data(contentsOf: URL(fileURLWithPath: #require(env["FOLDREACH_TEST_CERT"])))
     let token = try #require(env["HOST_TOKEN"])
@@ -46,10 +47,11 @@ func coordinatedTURN(flow: RelayFlow) async throws {
             }
             return try await Mesh.authenticate(socket, identity: host, ice: ice, grants: [viewer.publicKey: .control])
         }
-        let (socket, ice) = try await Mesh.register(testSocket(certificate), host: host.publicKey, token: token) {
+        let (socket, ice) = try await Mesh.register(testSocket(certificate), host: host.publicKey, token: token,
+                                                    allowsDeviceID: byID) {
             ready.continuation.yield(())
         }
-        return try await Mesh.accept(socket, identity: host, ticket: Ticket(invite: invite, known: []), ice: ice)
+        return try await Mesh.accept(socket, identity: host, ticket: Ticket(invite: invite, known: [], allowsDeviceID: byID), ice: ice)
     }
     defer { listener.cancel() }
     for await _ in ready.stream { break }
@@ -61,12 +63,20 @@ func coordinatedTURN(flow: RelayFlow) async throws {
         let stillOnline = try await Mesh.presence(testSocket(certificate), pair: pair)
         try #require(stillOnline)
     }
-    let (socket, ice) = try await Mesh.register(testSocket(certificate), host: host.publicKey,
-                                               token: nil, pair: unattended ? pair : nil, ready: {})
-    #expect(ice == nil)
-    let mode: Access = unattended ? .control : .view
-    let outbound = try await Mesh.request(socket, identity: viewer, host: host.publicKey,
+    let mode: Access = unattended || byID ? .control : .view
+    let outbound: ReachMesh.Channel
+    if byID {
+        outbound = try await Mesh.joinByID(testSocket(certificate), identity: viewer,
+                                           deviceID: Peer(key: host.publicKey, route: nil).id, mode: mode)
+        #expect(outbound.key == host.publicKey)
+        #expect(!outbound.supportsLogin)
+    } else {
+        let (socket, ice) = try await Mesh.register(testSocket(certificate), host: host.publicKey,
+                                                   token: nil, pair: unattended ? pair : nil, ready: {})
+        #expect(ice == nil)
+        outbound = try await Mesh.request(socket, identity: viewer, host: host.publicKey,
                                           secret: unattended ? nil : invite.secret, mode: mode, mesh: true)
+    }
     let inbound = try await listener.value
     defer { inbound.close(); outbound.close() }
     #expect(inbound.automatic == (unattended ? .control : nil))
@@ -144,11 +154,11 @@ func coordinatedTURN(flow: RelayFlow) async throws {
             throw ReachError.closed
         }
     }
-    try receiver.send(unattended ? .input(.key(36, true, 0)) : .heartbeat)
+    try receiver.send(mode == .control ? .input(.key(36, true, 0)) : .heartbeat)
     let received = Task {
         for await event in sender.events {
-            if case .heartbeat = event, !unattended { return true }
-            if case .input = event, unattended { return true }
+            if case .heartbeat = event, mode == .view { return true }
+            if case .input = event, mode == .control { return true }
         }
         return false
     }

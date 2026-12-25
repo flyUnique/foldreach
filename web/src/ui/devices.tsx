@@ -6,7 +6,7 @@ import { endpointID, nativePort, nativeProtocolLabels, type NativeProtocol, vali
 import type { Permissions } from '../workspace/session';
 import { maxFile, safeFilename } from '../core/transfer';
 import type { Feature } from '../core/features';
-import { Access, Reason, Route, fingerprint, reason, shortID, validateRoute } from '../core/protocol';
+import { Access, Reason, Route, defaultCoordinator, fingerprint, reason, shortID, validateRoute } from '../core/protocol';
 import { Workbench } from '../workspace/workbench';
 import { Dialog, ErrorLine, Heading, Mode, Props, act } from './common';
 
@@ -47,13 +47,14 @@ export function AddressEditor({desk,action,peer,close}:Props & {action:Editor;pe
     const host = action !== 'change';
     const [kind,setKind] = useState(old?.kind ?? (!host || desk.info.addresses.length ? 'lan' : 'mesh'));
     const [local,setLocal] = useState(old?.kind === 'lan' ? old.address : host ? desk.info.addresses[0] ?? '' : '');
-    const [server,setServer] = useState(old?.kind === 'mesh' ? old.address : '');
+    const [server,setServer] = useState(old?.kind === 'mesh' ? old.address : defaultCoordinator);
     const [token,setToken] = useState('');
     const [perms,setPerms]=useState<Permissions>(()=>({
         audio:peer?.grant?.audio,display:peer?.grant?.display,managed:peer?.grant?.managed,
         advertise:peer?.grant?.advertise,binding:peer?.grant?.binding
     }));
     const [knownOnly,setKnownOnly] = useState(false);
+    const [byID,setByID] = useState(false);
     const [mode,setMode] = useState<Access>(desk.info.canControl && peer?.grant ? peer.grant.access : 'view');
     const [error,setError] = useState<Reason>();
     const keep = !!peer?.grant?.proof && peer.grant.route.address === server.trim().toLowerCase();
@@ -63,7 +64,7 @@ export function AddressEditor({desk,action,peer,close}:Props & {action:Editor;pe
     const submit = () => {
         try {
             const route = validateRoute({kind,address:addr});
-            if (action === 'host') desk.share(route,knownOnly,token);
+            if (action === 'host') desk.share(route,knownOnly,token,kind === 'mesh' && !knownOnly && byID);
             else if (action === 'grant') void desk.grant(peer!.key,mode,route,token,perms);
             else void desk.changeRoute(peer!.key,route);
             setToken('');
@@ -91,6 +92,11 @@ export function AddressEditor({desk,action,peer,close}:Props & {action:Editor;pe
         {action === 'host' && <>
             {desk.book.peers.length > 0 && <label class="choice"><input type="checkbox" checked={knownOnly}
                 onChange={e => setKnownOnly(e.currentTarget.checked)}/>仅接受已配对设备的请求</label>}
+            {kind === 'mesh' && !knownOnly && <>
+                <label class="choice"><input type="checkbox" checked={byID}
+                    onChange={e => setByID(e.currentTarget.checked)}/>允许通过设备 ID 连接</label>
+                {byID && <p>知道本机 ID 的人可发起请求。请与对方核对校验码后再批准。</p>}
+            </>}
             <p>邀请 5 分钟内有效。{desk.info.canControl?'对方确认校验码后，你可以选择仅查看或允许控制。':'双方确认校验码后，本次仅共享画面。'}</p></>}
         {action === 'grant' && <>
             <Mode value={mode} choose={setMode} grant enabled={desk.info.canControl}/>

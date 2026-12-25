@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Fault, Identity, Route, b64, message, now, random, utf8 } from '../src/core/protocol';
+import { Fault, Identity, Route, b64, message, normalizeDeviceID, now, random, shortID, utf8 } from '../src/core/protocol';
 import { Wire } from '../src/platform/wire';
-import { authenticate, join, request } from '../src/workspace/signaling';
+import { authenticate, join, joinByID, request } from '../src/workspace/signaling';
 
 const route: Route = {kind:'lan',address:'10.10.0.7'};
 const host = new Identity(), controller = new Identity();
@@ -109,5 +109,54 @@ test('a saved target stays bounded and only transient unavailability qualifies f
             throw new Fault(reason);
         }),new RegExp(reason));
         assert.equal(attempts,1);
+    }
+});
+
+const mesh: Route = {kind:'mesh',address:'desk.example.org'};
+const protocol = 'foldreach/1';
+
+test('ID lookup checks the requested ID and saved key before any peer hello',async () => {
+    const id = shortID(host.key);
+    const signal = new AbortController().signal;
+    assert.equal(normalizeDeviceID(' 12abc-3DE45\r\n'),'12ABC3DE45');
+    for (const bad of ['','123456789','12345678901','012345678g','１２３４５６７８９０','1234.567890'])
+        assert.equal(normalizeDeviceID(bad),undefined);
+    for (const [key,pin] of [[new Identity().key,undefined],[host.key,new Identity().key],[undefined,undefined]]) {
+        const [a,b] = pair();
+        const reply = (async () => {
+            assert.deepEqual(JSON.parse(new TextDecoder().decode(await a.receive())),{protocol,role:'joinID',room:id});
+            await a.send(utf8(JSON.stringify({protocol,status:'paired',publicKey:key})));
+            await assert.rejects(a.receive());
+        })();
+        await assert.rejects(joinByID(controller,mesh,id,'view',signal,pin,async()=>b),/unauthorized/);
+        await reply;
+    }
+    await assert.rejects(joinByID(controller,mesh,shortID(controller.key),'view',signal),/self/);
+});
+
+test('ID invitation requires manual verification on both sides even for control',async () => {
+    const invite = {key:host.key,route:mesh,secret:b64(random()),expires:now()+300};
+    const [a,b] = pair();
+    const hostJob = (async () => {
+        await a.receive();
+        await a.send(utf8(JSON.stringify({protocol,status:'paired',publicKey:host.key})));
+        return authenticate(a,host,{known:new Set(),invite,allowDeviceID:true});
+    })();
+    const client = await joinByID(controller,mesh,shortID(host.key).toLowerCase(),'control',
+        new AbortController().signal,undefined,async()=>b);
+    const server = await hostJob;
+    assert.equal(client.code,server.code);
+    assert.equal(server.automatic,undefined);
+    assert.equal(client.automatic,undefined);
+    await client.send(message('decline'));
+    await assert.rejects(server.receive(),/declined/);
+    a.close();
+
+    for (const policy of [{invite}, {invite,allowDeviceID:true,knownOnly:true},
+        {invite:{...invite,route},allowDeviceID:true}, {invite:{...invite,expires:now()-1},allowDeviceID:true}]) {
+        const [c,d] = pair();
+        const result = await Promise.allSettled([authenticate(c,host,{...policy,known:new Set()}),
+            request(d,controller,{key:host.key,route:mesh},'view',undefined,false,true)]);
+        assert.ok(result.every(x => x.status === 'rejected'));
     }
 });

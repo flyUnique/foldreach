@@ -107,12 +107,14 @@ async function session(host,viewer,system) {
     await button(host,'开启邀请').click();
     if (relay) {
         await button(host,'跨网').click();
+        await host.getByLabel('允许通过设备 ID 连接').check();
         await host.getByLabel('协调服务域名').fill('desk.example.org');
         await host.getByLabel('服务访问密钥').fill(process.env.FOLDREACH_QA_TOKEN);
     }
     await button(host.getByRole('dialog'),'开启邀请').click();
-    const invitation = await host.getByLabel('本次配对码').inputValue();
-    await viewer.getByLabel('配对码',{exact:true}).fill(invitation);
+    const invitation = relay ? await host.locator('[data-device-id]').innerText() : await host.getByLabel('本次配对码').inputValue();
+    await viewer.getByLabel('设备 ID 或配对码',{exact:true}).fill(invitation);
+    if (relay) await viewer.getByLabel('协调服务域名').fill('desk.example.org');
     await button(viewer,'请求控制').click();
     await button(viewer,'连接').click();
     stage = system+' approve';

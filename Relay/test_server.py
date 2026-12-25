@@ -37,15 +37,74 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.coordinator.active, 0)
         self.assertFalse(self.coordinator.waiting)
 
-    async def register(self, role, token=None, room="1" * 64, pair=None, protocol=None):
+    async def register(self, role, token=None, room="1" * 64, pair=None, protocol=None, **extra):
         reader, writer = await asyncio.open_connection(*self.address)
         self.clients.append(writer)
-        value = dict(role=role, room=room, token=token, pair=pair)
+        value = dict(role=role, room=room, **extra)
+        if token is not None:
+            value["token"] = token
+        if pair is not None:
+            value["pair"] = pair
         if protocol is not None:
             value["protocol"] = protocol
         data = json.dumps(value).encode()
         writer.write(len(data).to_bytes(4, "big") + data)
         return reader, writer
+
+    async def test_device_id_is_opt_in_bound_and_consumed_once(self):
+        key = base64.b64encode(bytes(range(32))).decode()
+        room = hashlib.sha256(bytes(range(32))).hexdigest()
+        short = room[:10].upper()
+        version = "foldreach/1"
+
+        async def lookup(target=short, **extra):
+            reader, _ = await self.register("joinID", room=target, protocol=version, **extra)
+            return await read(reader)
+
+        async def advertise(token=self.key, public=key, target=room):
+            reader, writer = await self.register("hostID", token, target, protocol=version, publicKey=public)
+            return await read(reader), writer
+
+        unavailable = {"status": "unavailable"}
+        waiting = {"status": "waiting"}
+        for args in [("bad",), (self.key, "???"), (self.key, key, "1" * 64)]:
+            self.assertEqual((await advertise(*args))[0], unavailable)
+        regular, _ = await self.register("host", self.key, room)
+        self.assertEqual(await read(regular), waiting)
+        self.assertEqual(await lookup(), unavailable)
+        qr, _ = await self.register("join", room=room)
+        self.assertEqual(await read(qr), {"status": "paired"})
+        status, writer = await advertise()
+        self.assertEqual(status, waiting)
+        self.assertEqual((await advertise())[0], unavailable)
+        self.assertEqual(await lookup(short[:-1]), unavailable)
+        self.assertEqual(await lookup(pair=room), unavailable)
+        self.assertEqual(await lookup(), {"status": "paired", "publicKey": key})
+        self.assertEqual(await lookup(), unavailable)
+        status, writer = await advertise()
+        self.assertEqual(status, waiting)
+        qr, _ = await self.register("join", room=room)
+        self.assertEqual(await read(qr), {"status": "paired"})
+        self.assertEqual(await lookup(), unavailable)
+        status, writer = await advertise()
+        self.assertEqual(status, waiting)
+        writer.close()
+        await writer.wait_closed()
+        await asyncio.sleep(0.05)
+        self.assertEqual(await lookup(), unavailable)
+
+    async def test_id_cannot_consume_online_grant_and_has_separate_rate_limit(self):
+        room = "a" * 64
+        online, _ = await self.register("online", self.online_proof(room), room)
+        self.assertEqual(await read(online), {"status": "waiting"})
+        self.coordinator.id_rate.limit = 1
+        for _ in range(2):
+            by_id, _ = await self.register("joinID", room=room[:10].upper(), protocol="foldreach/1")
+            self.assertEqual(await read(by_id), {"status": "unavailable"})
+        self.assertEqual(self.coordinator.limited, 1)
+        saved, _ = await self.register("join", pair=room)
+        self.assertEqual(await read(saved), {"status": "paired"})
+        self.assertEqual((await read(online))["status"], "paired")
 
     async def test_protocol_version_is_explicit_and_unknown_versions_are_closed(self):
         valid, _ = await self.register("join", protocol="foldreach/1")

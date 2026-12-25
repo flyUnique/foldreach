@@ -230,6 +230,10 @@ struct SessionView: View {
             HStack(spacing: 24) {
                 PairingCode(code: code)
                 VStack(alignment: .leading, spacing: 14) {
+                    if model.allowsDeviceID {
+                        Text("设备 ID · \(model.deviceID)").font(.title3.monospaced()).textSelection(.enabled)
+                        Text("对方在同一协调服务输入此 ID 后，请核对校验码。")
+                    }
                     Text("用另一台设备扫码，或通过可信途径发送配对码。").fixedSize(horizontal: false, vertical: true)
                     Text("已配对设备可以直接请求连接。").foregroundStyle(.secondary)
                     Label { Text(session.deadline, style: .timer).monospacedDigit() } icon: { Image(systemName: "clock") }
@@ -237,7 +241,7 @@ struct SessionView: View {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(code, forType: .string)
                     }.buttonStyle(PrimaryStyle())
-                    Button("撤销配对码") { model.dismiss() }
+                    Button(model.allowsDeviceID ? "撤销邀请" : "撤销配对码") { model.dismiss() }
                 }
             }
             if !recording { Divider(); PermissionRows() }

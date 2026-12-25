@@ -6,6 +6,7 @@ def web = file('../../web')
 def root = file('../..')
 def bundle = tasks.register('buildController', Exec) {
     workingDir web
+    inputs.property('coordinator', providers.environmentVariable('FOLDREACH_COORDINATOR').orElse(''))
     commandLine 'pnpm', 'build'
     inputs.files(fileTree(new File(web, 'src')), new File(web,'pnpm-lock.yaml'), new File(web,'build.mjs'),
         new File(web,'index.html'), file('../../Apps/Assets.xcassets/AppIcon.appiconset/mac-256.png'))

@@ -6,7 +6,7 @@ import { Wire, listen } from '../platform/wire';
 import { Channel, authenticate, register } from './signaling';
 import type { HostPolicy } from './session';
 
-export interface Invitation { invite: Invite; token?: string; knownOnly: boolean }
+export interface Invitation { invite: Invite; token?: string; knownOnly: boolean; allowDeviceID?: boolean }
 interface Owner {
     book: DeviceBook;
     info: DeviceInfo;
@@ -51,7 +51,7 @@ export class Standby {
             const book = this.owner.book;
             const link = await authenticate(wire,book.identity,{
                 known:new Set(book.peers.map(p => p.key)),grants:group.allowed,cap,
-                invite:this.offer?.invite,knownOnly:this.offer?.knownOnly
+                invite:this.offer?.invite,knownOnly:this.offer?.knownOnly,allowDeviceID:this.offer?.allowDeviceID
             },accounts);
             if (this.signal.aborted) { wire.close(); return; }
             this.owner.accept(this,link,{control:this.owner.info.canControl,grant:group.grants.get(link.key),token:this.offer?.token,
@@ -81,7 +81,7 @@ export class Standby {
         const [pair] = group.grants;
         ensure(this.offer?.token || pair);
         const {wire,accounts,cap} = await register(this.owner.book.identity,group.route,this.signal,() => this.listening(group),
-            this.offer ? {token:this.offer.token!} : {peer:pair[0],grant:pair[1],platform:this.owner.info.platform});
+            this.offer ? {token:this.offer.token!,allowDeviceID:this.offer.allowDeviceID} : {peer:pair[0],grant:pair[1],platform:this.owner.info.platform});
         await this.open(wire,group,accounts,cap);
     }
     private async loop(group: Endpoint): Promise<void> {

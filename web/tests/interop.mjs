@@ -5,6 +5,9 @@ import { getDiffieHellman, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import net from 'node:net';
+import tls from 'node:tls';
+import { readFileSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
 
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,6 +16,7 @@ import { launch, button, shell } from './support.mjs';
 
 const root = path.resolve(import.meta.dirname,'../..');
 const ca = process.env.FOLDREACH_TEST_CERT;
+const directID = ca && process.env.FOLDREACH_ID_DIRECT === '1';
 const android = process.env.FOLDREACH_ANDROID === '1';
 const wechat = process.env.FOLDREACH_CLIENT === 'wechat';
 const harmony = process.env.FOLDREACH_CLIENT === 'harmonyos';
@@ -80,22 +84,22 @@ function observe(tab) {
     tab.on('crash',()=>issues.push('crash'));
 }
 observe(page);
-if (ca) {
-    const mapTURN = address => {
-        // The ephemeral coturn container runs only on the test runner's loopback interface.
-        const Peer = window.RTCPeerConnection;
-        window.RTCPeerConnection = class extends Peer {
-            constructor(options) {
-                if (options.iceTransportPolicy !== 'relay') throw Error('Expected forced relay');
-                for (const server of options.iceServers) {
-                    server.urls = [server.urls].flat().map(url => url.replace('turn.example.org',address));
-                }
-                super(options);
+function mapTURN({address,directID}) {
+    // The ephemeral coturn container runs only on the test runner's loopback interface.
+    const Peer = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends Peer {
+        constructor(options) {
+            if (options.iceTransportPolicy !== (directID ? 'all' : 'relay')) throw Error('Unexpected ICE policy');
+            for (const server of options.iceServers) {
+                server.urls = [server.urls].flat().map(url => url.replace('turn.example.org',address));
             }
-        };
+            super(options);
+        }
     };
-    if (android) await page.evaluate(mapTURN,'10.0.2.2');
-    else await page.addInitScript(mapTURN,'127.0.0.1');
+}
+if (ca) {
+    if (android) await page.evaluate(mapTURN,{address:'10.0.2.2',directID});
+    else await page.addInitScript(mapTURN,{address:'127.0.0.1',directID});
 }
 // Constrain the synthetic receiver only. Check the decoded stream so a
 // preferred offer or a codec capability alone cannot count as interop.
@@ -152,6 +156,17 @@ async function share() {
     await shell(host,async command => {
         const {op,socket,listener} = command;
         switch (op) {
+        case 'open': {
+            assert.ok(ca);
+            assert.deepEqual(command.route,{kind:'mesh',address:'desk.example.org'});
+            const client = tls.connect({host:'127.0.0.1',port:46173,servername:command.route.address,
+                minVersion:'TLSv1.3',ca:new X509Certificate(readFileSync(ca)).toString()});
+            await once(client,'secureConnect');
+            active.set(socket,client);
+            frames(client,data => emit('wire:'+socket,data.toString('base64')));
+            client.on('close',() => { active.delete(socket); void emit('wire:'+socket,null).catch(()=>{}); });
+            return;
+        }
         case 'listen': {
             const service = net.createServer({pauseOnConnect:true},client => {
                 const id = randomBytes(16).toString('hex');
@@ -208,9 +223,17 @@ async function share() {
             return stream;
         };
     });
+    if (ca) await host.addInitScript(mapTURN,{address:'127.0.0.1',directID});
     await host.goto(url);
     await button(host,'开启邀请').click();
+    if (ca) {
+        await button(host,'跨网').click();
+        await host.getByLabel('允许通过设备 ID 连接').check();
+        await host.getByLabel('协调服务域名').fill('desk.example.org');
+        await host.getByLabel('服务访问密钥').fill(process.env.HOST_TOKEN);
+    }
     await button(host.getByRole('dialog'),'开启邀请').click();
+    if (ca) return {step:'ready',value:await host.locator('[data-device-id]').innerText()};
     return {step:'ready',port:await host.getByLabel('本次配对码').waitFor().then(()=>port),
         value:await host.getByLabel('本次配对码').inputValue()};
 }
@@ -227,12 +250,17 @@ async function handle({step,port:next,value}) {
     if (next) target = next;
     console.log('Checking',step);
     switch (step) {
+    case 'deviceID':
     case 'invite':
-        if (harmony) {
+        if (step === 'deviceID') {
+            assert.match(value,/^[A-F0-9]{10}$/);
+            await page.getByLabel('设备 ID 或配对码',{exact:true}).fill(value);
+            await page.getByLabel('协调服务域名').fill('desk.example.org');
+        } else if (harmony) {
             native.scan(value);
             await button(page,'扫码或选图').click();
             await page.locator('.pair-target').waitFor();
-        } else await page.getByLabel('配对码',{exact:true}).fill(value);
+        } else await page.getByLabel('设备 ID 或配对码',{exact:true}).fill(value);
         await button(page,'请求控制').click();
         await button(page,'连接').click();
         break;
@@ -259,7 +287,7 @@ async function handle({step,port:next,value}) {
         else await video.click();
         await page.keyboard.press('a');
         assert.equal(await button(page,'键盘').count(),step === 'control' ? 1 : 0);
-        await page.getByText(ca ? '中继' : '直连',{exact:true}).waitFor();
+        await page.getByText(ca && !directID ? '中继' : '直连',{exact:true}).waitFor();
         return {step:'played'};
     }
     case 'viewerTools': {
@@ -447,7 +475,7 @@ try {
     }
     console.log('PASS',android ? 'Android APK' : wechat ? 'WeChat web client in mobile Chrome' :
         harmony ? 'HAP assets + ArkTS bridge with simulated system kits' : 'Chrome',
-        ca ? 'to Swift over TURN' : 'to Swift, saved access, synthetic lock display, handoff and revoke.');
+        directID ? 'to Swift via ID and direct WebRTC' : ca ? 'to Swift over TURN' : 'to Swift, saved access, synthetic lock display, handoff and revoke.');
 } finally {
     clearTimeout(timer);
     clearInterval(audioTimer);

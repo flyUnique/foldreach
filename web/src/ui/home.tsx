@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { ArrowRight, ArrowUpRight, ClipboardPaste, LockKeyhole, MonitorUp, ScanLine, ShieldCheck } from 'lucide-preact';
-import { Access, Reason, normalizeInvite, parseInvite, reason, shortID } from '../core/protocol';
+import { Access, Reason, defaultCoordinator, normalizeDeviceID, normalizeInvite, parseInvite, reason, shortID, validateRoute } from '../core/protocol';
 import { ErrorLine, Heading, Mode, Props } from './common';
 import { AddressEditor, Quick, StandbyPanel, routeName } from './devices';
 import { Camera, Photo } from './scan';
@@ -32,7 +32,16 @@ function Connect({desk}:Props) {
     const [camera,scan] = useState(false);
     const [manual,showManual] = useState(false);
     const field = useRef<HTMLInputElement>(null);
-    const change = (code: string) => { setValue(normalizeInvite(code)); setError(undefined); showManual(false); };
+    const id = normalizeDeviceID(value);
+    const saved = id && desk.book.peers.find(peer => shortID(peer.key) === id)?.route;
+    const [override,setOverride] = useState<string>();
+    const server = override ?? (saved && saved.kind === 'mesh' ? saved.address : defaultCoordinator);
+    const change = (code: string) => {
+        setValue(code.includes(':') ? normalizeInvite(code) : code);
+        setOverride(undefined);
+        setError(undefined);
+        showManual(false);
+    };
     const fail = () => { scan(false); setError('scan'); };
     let target: string|undefined;
     try {
@@ -60,14 +69,28 @@ function Connect({desk}:Props) {
     };
     return <form class="card stack" onSubmit={e => {
         e.preventDefault();
-        try { desk.pair(value,mode); setValue(''); } catch (e) { setError(reason(e,'invalid')); }
+        try {
+            if (id) {
+                if (server.trim() || !saved || saved.kind !== 'mesh') {
+                    try { validateRoute({kind:'mesh',address:server.trim()}); }
+                    catch { setError('deviceID'); return; }
+                }
+                desk.connectID(id,server,mode);
+            } else desk.pair(value,mode);
+            change('');
+        } catch (e) { setError(reason(e,'invalid')); }
     }}>
-        <Heading title="连接远程桌面" icon={ArrowUpRight}>使用共享端生成的配对码。</Heading>
+        <Heading title="连接远程桌面" icon={ArrowUpRight}>输入 10 位设备 ID 或粘贴配对码。首次跨网连接前，请让共享端开启 ID 邀请。</Heading>
         <div class="field row">
-            <input data-invitation ref={field} aria-label="配对码" placeholder="粘贴配对码" autoComplete="off" autoCapitalize="none"
+            <input data-invitation ref={field} aria-label="设备 ID 或配对码" placeholder="输入设备 ID 或粘贴配对码" autoComplete="off" autoCapitalize="none"
                 spellcheck={false} maxLength={1536} value={value} onInput={e => change(e.currentTarget.value)}/>
             {typeof navigator.clipboard?.readText === 'function' && <button type="button" data-paste-invitation onClick={event=>{if(!event.defaultPrevented) void paste();}}><ClipboardPaste size={16}/>粘贴</button>}
         </div>
+        {id && <>
+            <label>协调服务域名<input value={server} placeholder="与共享端使用相同的域名" autoCapitalize="none"
+                autoComplete="off" spellcheck={false} onInput={e => {setOverride(e.currentTarget.value); setError(undefined);}}/></label>
+            <p class="pair-target">设备 ID · {id}{saved && saved.kind === 'mesh' && ' · 已配对'}</p>
+        </>}
         {manual && <p>请在输入框内长按或使用键盘粘贴配对码。</p>}
         {target && <p class="pair-target"><ShieldCheck size={17}/>{target}</p>}
         <ErrorLine error={error}/>
@@ -89,10 +112,10 @@ export function Home({desk,devices}:Props & {devices:()=>void}) {
     const [host,setHost] = useState(false);
     return <>
         <section class="identity">
-            <div class="identity-details"><div class="eyebrow"><i/>本机设备编号 <span class="brand-chip">FOLDREACH / PRIVATE MESH</span></div>
+            <div class="identity-details"><div class="eyebrow"><i/>本机设备 ID <span class="brand-chip">FOLDREACH / PRIVATE MESH</span></div>
                 <div class="id-number mono">{shortID(desk.book.identity.key)}</div>
                 <strong class="identity-tagline">折叠网络，直达桌面</strong>
-                <span>{desk.info.portal?'Wayland 共享需逐次确认':'这是核对用的短编号，配对需粘贴共享端生成的完整配对码'}</span></div>
+                <span>{desk.info.portal?'Wayland 共享需逐次确认':'开启跨网 ID 邀请后，双方仍需核对校验码'}</span></div>
             <NetworkArt/>
         </section>
         <Quick desk={desk} all={devices}/>
@@ -120,7 +143,7 @@ export function Guide({desk}:Props) {
         <section class="card stack guide">
             <Heading icon={ShieldCheck} title="首次连接" green>只连接自己拥有或已获准使用的设备。</Heading>
             <ol><li>在 Mac、Windows 或 Linux 的工作台开启共享邀请。</li>
-                <li>在控制端扫码或粘贴配对码，选择「仅查看」或「请求控制」。</li>
+                <li>跨网时可勾选「允许通过设备 ID 连接」。控制端输入设备 ID 和相同的协调服务域名，也可扫码或粘贴配对码，选择「仅查看」或「请求控制」。</li>
                 <li>仔细核对双方显示的 8 位校验码。完全相同再确认，最后由共享端批准。</li></ol>
         </section>
         <section class="card stack guide"><h2>无人值守</h2>

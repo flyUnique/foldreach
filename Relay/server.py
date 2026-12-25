@@ -153,6 +153,7 @@ class Coordinator:
         self.turn_secret = turn_secret.encode()
         self.center = center
         self.rate = RateGate(per_minute)
+        self.id_rate = RateGate(30)
         self.max_connections = max_connections
         self.preparing = set()
         self.clients = set()
@@ -203,7 +204,15 @@ class Coordinator:
             response.cancel()
             await asyncio.gather(response, return_exceptions=True)
 
-    async def host(self, slot, reader, writer, grant):
+    def id_slot(self, device_id):
+        # Only short-lived, explicitly advertised invitations. Scan the bounded
+        # waiting table so cancellation and regular QR joins remove the alias too.
+        for slot, (_, _, key) in self.waiting.items():
+            if key is not None and slot[1].startswith(device_id):
+                return slot
+        return None
+
+    async def host(self, slot, reader, writer, grant, public_key=None):
         managed = {}
         if grant is not None:
             self.preparing.add(slot)
@@ -215,13 +224,13 @@ class Coordinator:
                 self.preparing.discard(slot)
             managed["managed"] = True
         joined = asyncio.get_running_loop().create_future()
-        entry = (joined, grant.host if grant else None)
+        entry = (joined, grant.host if grant else None, public_key)
         self.waiting[slot] = entry
         try:
             await send(writer, status="waiting", **managed)
             if not await self.wait_for_viewer(reader, writer, joined, slot[0] == "online"):
                 return
-            other_reader, other_writer = joined.result()
+            other_reader, other_writer, details = joined.result()
             if grant is not None:
                 access = await self.center.check(grant, "paired", writer)
                 if access is None or writer.is_closing():
@@ -232,7 +241,7 @@ class Coordinator:
             # viewer account after interactive approval or a valid saved grant.
             await send(writer, status="paired", server=self.pool.choose(), relayOnly=self.relay_only,
                        host=self.account(), viewer=self.account(), **managed)
-            await send(other_writer, status="paired")
+            await send(other_writer, status="paired", **details)
             self.matched += 1
             await race([forward(reader, other_writer), forward(other_reader, writer)], 180)
         finally:
@@ -241,7 +250,7 @@ class Coordinator:
             if self.waiting.get(slot) is entry:
                 del self.waiting[slot]
             if joined.done() and not joined.cancelled():
-                _, other_writer = joined.result()
+                _, other_writer, _ = joined.result()
                 other_writer.close()
             else:
                 joined.cancel()
@@ -270,7 +279,38 @@ class Coordinator:
                     or not managed and (role == "policy" or {"hostID", "viewerID", "platform"} & request.keys())):
                 await self.reject(writer)
                 return
+            public_key = None
+            by_id = role == "joinID"
+            if by_id:
+                if not self.id_rate.allow(writer.get_extra_info("peername")[0]):
+                    self.limited += 1
+                    await self.reject(writer)
+                    return
+                if (set(request) != {"protocol", "role", "room"} or not isinstance(room, str)
+                        or not re.fullmatch("[0-9A-F]{10}", room)):
+                    await self.reject(writer)
+                    return
+                slot = self.id_slot(room.lower())
+                if slot is None:
+                    await self.reject(writer)
+                    return
+                role, room = "join", slot[1]
             if isinstance(room, str) and re.fullmatch("[0-9a-f]{64}", room):
+                if role == "hostID":
+                    public_key = request.get("publicKey")
+                    if (set(request) != {"protocol", "role", "room", "publicKey", "token"}
+                            or not isinstance(public_key, str) or not self.valid_token("host", room, request["token"])):
+                        await self.reject(writer)
+                        return
+                    try:
+                        raw = base64.b64decode(public_key, validate=True)
+                    except ValueError:
+                        raw = b""
+                    if (len(raw) != 32 or base64.b64encode(raw).decode() != public_key
+                            or hashlib.sha256(raw).hexdigest() != room or self.id_slot(room[:10]) is not None):
+                        await self.reject(writer)
+                        return
+                    role = "host"
                 if self.valid_token(role, room, request.get("token")):
                     grant = self.center.identify(request) if managed else None
                     if managed and grant is None:
@@ -289,7 +329,7 @@ class Coordinator:
                             self.limited += 1
                             await self.reject(writer)
                             return
-                        await self.host(slot, reader, writer, grant)
+                        await self.host(slot, reader, writer, grant, public_key)
                         return
                 if role == "presence" and ("online", room) in self.waiting:
                     await send(writer, status="online")
@@ -307,8 +347,8 @@ class Coordinator:
                     if entry is None:
                         entry = self.waiting.pop(("host", room), None)
                     if entry and not entry[0].done():
-                        joined, _ = entry
-                        joined.set_result((reader, writer))
+                        joined, _, key = entry
+                        joined.set_result((reader, writer, {"publicKey": key} if by_id else {}))
                         # The host coroutine owns both byte streams until it closes us.
                         await writer.wait_closed()
                         return

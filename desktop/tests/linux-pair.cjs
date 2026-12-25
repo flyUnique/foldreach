@@ -85,16 +85,18 @@ async function exercise() {
     await button(host,'开启邀请').click();
     if (relay) {
         await button(host,'跨网').click();
+        await host.getByLabel('允许通过设备 ID 连接').check();
         await host.getByLabel('协调服务域名').fill('desk.example.org');
         await host.getByLabel('服务访问密钥').fill(process.env.FOLDREACH_QA_TOKEN);
     }
     await button(host.getByRole('dialog'),'开启邀请').click();
     stage='registration';
-    const invitation = await host.getByLabel('本次配对码').inputValue();
+    const invitation = relay ? await host.locator('[data-device-id]').innerText() : await host.getByLabel('本次配对码').inputValue();
     await viewer.evaluate(()=>navigator.clipboard.writeText('fixture'));
     await button(viewer,'粘贴').click();
     await viewer.waitForFunction(()=>document.querySelector('input[data-invitation]')?.value==='fixture');
-    await viewer.getByLabel('配对码',{exact:true}).fill(invitation);
+    await viewer.getByLabel('设备 ID 或配对码',{exact:true}).fill(invitation);
+    if (relay) await viewer.getByLabel('协调服务域名').fill('desk.example.org');
     await button(viewer,'请求控制').click();
     assert.equal(await button(viewer,'请求控制').getAttribute('aria-pressed'),'true');
     await button(viewer,'连接').click();
@@ -236,7 +238,12 @@ async function exercise() {
     [host,viewer]=await Promise.all([restart(host,'left',9481),restart(viewer,'right',9482)]);
     await ready();
     stage='control after restart';
-    await button(viewer,'控制').click();
+    if (relay) {
+        await viewer.getByLabel('设备 ID 或配对码',{exact:true}).fill(invitation.toLowerCase());
+        assert.equal(await viewer.getByLabel('协调服务域名').inputValue(),'desk.example.org');
+        await button(viewer,'请求控制').click();
+        await button(viewer,'连接').click();
+    } else await button(viewer,'控制').click();
     await video();
     await button(viewer,'键盘').waitFor();
     console.log('PASS both identities and direct control without re-pairing after full app restart');

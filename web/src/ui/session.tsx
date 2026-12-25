@@ -9,7 +9,7 @@ import { Options, accessName, routeName } from './devices';
 import { Path, SystemLogin, Viewer } from './viewer';
 
 export function InvitationView({desk}:Props) {
-    const {invite,knownOnly} = desk.invitation!;
+    const {invite,knownOnly,allowDeviceID} = desk.invitation!;
     const code = encodeInvite(invite);
     const qr = useRef<HTMLCanvasElement>(null);
     const ready = !!desk.standby?.active;
@@ -24,6 +24,9 @@ export function InvitationView({desk}:Props) {
         <Heading title={ready ? '等待设备连接' : '正在开启邀请'} icon={MonitorUp}>
             {knownOnly ? '请让对方从「已配对设备」发起连接。' : '用另一台设备扫码，或通过可信方式传递配对码。'}
         </Heading>
+        {ready && allowDeviceID && <div class="callout">
+            请对方在同一协调服务输入设备 ID <b class="mono" data-device-id>{shortID(invite.key)}</b>
+        </div>}
         {ready && !knownOnly && <>
             <canvas class="qr" aria-label="配对二维码" ref={qr}/><CopyText value={code}/>
         </>}
@@ -46,7 +49,7 @@ export function SessionView({desk}:Props) {
     const title = verify ? '核对校验码' : phase === 'live' ? '正在共享桌面' : phase === 'opening' ? '正在连接设备' :
         phase === 'pending' ? automatic ? '正在复核授权' : '等待共享端批准' : '正在建立加密连接';
     return <div class="center"><section class="card stack session">
-        <div class="row"><span class="tag">{hosting ? '控制端' : '共享端'} · {shortID(session.key)}</span>
+        <div class="row"><span class="tag">{hosting ? '控制端' : '共享端'} · {session.key ? shortID(session.key) : session.deviceID}</span>
             <span class="grow"/>
             {phase === 'live' && session.started != null
                 ? <SharingStart since={session.started}/> : <Countdown until={session.deadline}/>}</div>

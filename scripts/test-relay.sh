@@ -13,6 +13,9 @@ trap cleanup EXIT
 export HOST_TOKEN="$(openssl rand -hex 32)"
 export TURN_SECRET="$(openssl rand -hex 32)"
 export TURN_HOST="turn.example.org" BIND=127.0.0.1 RELAY_ONLY=1
+if [[ "${FOLDREACH_ID_DIRECT:-0}" == 1 ]]; then
+    export FOLDREACH_ID_TEST=1 FOLDREACH_WEB_TESTS=1 RELAY_ONLY=0
+fi
 export CERT_FILE="$work/server.pem" KEY_FILE="$work/server.key" FOLDREACH_TEST_CERT="$work/cert.der"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=FoldreachTestCA \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
@@ -33,7 +36,9 @@ server="$(docker run -d --rm -p 127.0.0.1:46173:46173 -e HOST_TOKEN -e TURN_SECR
     -v "$PWD/Relay/server.py:/server.py:ro" python:3.12.13-slim python -B /server.py)"
 sleep 1
 docker inspect "$server" --format '{{.State.Running}}' | grep -qx true
-swift test --filter coordinatedTURN
+if [[ "$RELAY_ONLY" == 1 ]]; then
+    swift test --filter coordinatedTURN
+fi
 if [[ "${FOLDREACH_WEB_TESTS:-0}" == "1" || "${FOLDREACH_CODEC_TESTS:-0}" == "1" ]]; then
     (cd web && pnpm build)
 fi

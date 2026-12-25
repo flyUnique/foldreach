@@ -1,5 +1,5 @@
 import { DeviceBook, Grant, Peer, SavedHost, Visit, sameRoute } from '../core/book';
-import { Access, Invite, Reason, Route, b64, ensure, fingerprint, now, parseInvite, random, reason, shortID, validateRoute } from '../core/protocol';
+import { Access, Invite, Reason, Route, b64, ensure, fingerprint, normalizeDeviceID, now, parseInvite, random, reason, shortID, validateRoute } from '../core/protocol';
 import { DeviceInfo, getInfo, invoke, onNative } from '../platform/bridge';
 import { Channel, presence } from './signaling';
 import { Session } from './session';
@@ -125,15 +125,16 @@ export class Workbench {
     }
     clearNotice(): void { this.failure = undefined; this.notice = ''; this.changed(); }
     error(error: Reason): void { this.failure = error; this.notice = ''; this.changed(); }
-    share(address: Route, knownOnly: boolean, token?: string): void {
+    share(address: Route, knownOnly: boolean, token?: string, allowDeviceID=false): void {
         ensure(this.info.host && this.info.unlocked,'permission');
         const route = validateRoute(address);
         if (route.kind === 'lan') ensure(this.info.addresses.includes(route.address),'permission');
         else ensure(token && /^[\x20-\x7e]{32,128}$/.test(token));
         ensure(!knownOnly || this.book.peers.length > 0);
+        ensure(!allowDeviceID || (route.kind === 'mesh' && !knownOnly));
         this.reset();
         const invite: Invite = {key:this.book.identity.key,route,secret:b64(random()),expires:now()+300};
-        this.standby = new Standby(this,{invite,knownOnly,token:route.kind === 'mesh' ? token : undefined});
+        this.standby = new Standby(this,{invite,knownOnly,allowDeviceID,token:route.kind === 'mesh' ? token : undefined});
         this.changed();
         this.standby.start();
     }
@@ -154,6 +155,24 @@ export class Workbench {
         // run() synchronously rebinds the authenticated socket to its new lifetime.
         void this.session.run(link);
         source.stop();
+        this.changed();
+    }
+    connectID(value: string, server: string, mode: Access): void {
+        const id = normalizeDeviceID(value);
+        ensure(id && !this.info.auxiliary,'unauthorized');
+        ensure(id !== shortID(this.book.identity.key),'self');
+        const matches = this.book.peers.filter(peer => shortID(peer.key) === id);
+        ensure(matches.length <= 1,'deviceID');
+        const saved = matches[0];
+        const address = server.trim().toLowerCase();
+        if (saved?.route?.kind === 'mesh' && (!address || saved.route.address.toLowerCase() === address)) {
+            this.connect(saved,mode);
+            return;
+        }
+        const route = validateRoute({kind:'mesh',address});
+        this.reset();
+        this.session = new Session(this,route);
+        void this.session.connectID(id,mode,saved?.key);
         this.changed();
     }
     pair(text: string, mode: Access): void {

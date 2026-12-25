@@ -90,3 +90,23 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(ticket.admit(key: unexpected, secret: nil, now: now) == false)
     #expect(ticket.admit(key: known, secret: nil, now: now) == true)
 }
+
+@Test func deviceIDInvitationRequiresExplicitTemporaryMeshOffer() {
+    #expect(Peer.normalizedID(" 12abc-3DE45\n") == "12ABC3DE45")
+    for value in ["", "12345", "12345678900", "012345678g", "１２３４５６７８９０", "1234.567890"] {
+        #expect(Peer.normalizedID(value) == nil)
+    }
+    let host = Identity().publicKey, viewer = Identity().publicKey
+    let invite = Invite(host: host, route: .mesh("desk.example.org"))
+    var manual = Ticket(invite: invite, known: [], allowsDeviceID: true)
+    #expect(manual.admit(key: viewer, secret: Data()) == false)
+    #expect(manual.admit(key: host, secret: nil) == false)
+    #expect(manual.admit(key: viewer, secret: nil) == true)
+    #expect(manual.admit(key: viewer, secret: nil) == false)
+    var restricted = Ticket(invite: invite, known: [], knownOnly: true, allowsDeviceID: true)
+    #expect(restricted.admit(key: viewer, secret: nil) == false)
+    var local = Ticket(invite: Invite(host: host, route: .lan("10.0.0.1")), known: [], allowsDeviceID: true)
+    #expect(local.admit(key: viewer, secret: nil) == false)
+    var expired = Ticket(invite: invite, known: [], allowsDeviceID: true)
+    #expect(expired.admit(key: viewer, secret: nil, now: Date().addingTimeInterval(301)) == false)
+}

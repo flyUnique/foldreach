@@ -39,6 +39,7 @@ final class DeskModel {
     private(set) var permission: Access?
     private(set) var session: Session?
     private(set) var invite: Invite?
+    private(set) var allowsDeviceID = false
     private(set) var route: Route?
     var notice: String?
 
@@ -82,17 +83,52 @@ final class DeskModel {
         nativeHosts = book.nativeHosts
     }
 
-    func host(desktop: Desktop, route: Route, token: String, knownOnly: Bool) {
+    func host(desktop: Desktop, route: Route, token: String, knownOnly: Bool, allowsDeviceID: Bool = false) {
         guard let identity, let environment, viewers.isEmpty, !suspended, !locked, !changing, session == nil, route.valid else { return }
         let invite = Invite(host: identity.publicKey, route: route)
-        let ticket = Ticket(invite: invite, known: Set(peers.map(\.key)), knownOnly: knownOnly)
+        let ticket = Ticket(invite: invite, known: Set(peers.map(\.key)), knownOnly: knownOnly,
+                            allowsDeviceID: allowsDeviceID)
         let current = start(desktop: desktop, route: route, token: token)
         self.invite = knownOnly ? nil : invite
+        self.allowsDeviceID = ticket.allowsDeviceID
         current.begin { [standby] in
             try await standby.waitForShutdown()
             return try await environment.invitation(identity, ticket, token) {
                 await current.listening(until: Date(timeIntervalSince1970: Double(invite.expires)))
             }
+        }
+    }
+
+    func joinByID(_ value: String, server: String, mode: Access) {
+        guard let identity, !suspended, !locked, !changing, session == nil, watchedKey == nil else { return }
+        guard let id = Peer.normalizedID(value), id != deviceID else {
+            notice = "请输入另一台设备的 10 位设备 ID。"
+            return
+        }
+        let matches = peers.filter { $0.id == id }
+        guard matches.count <= 1 else {
+            notice = "多台设备使用相同的短 ID，请在已配对设备中选择或使用配对码。"
+            return
+        }
+        let address = server.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let peer = matches.first, case .mesh(let saved) = peer.route,
+           address.isEmpty || address == saved.lowercased() {
+            join(peer, secret: nil, mode: mode)
+            return
+        }
+        guard Route.mesh(address).valid else {
+            notice = "请填写与共享端相同的协调服务域名。"
+            return
+        }
+        let pinned = matches.first?.key
+        if let pinned, viewers.values.contains(where: { $0.watchedKey == pinned }) {
+            notice = "这台设备已在独立窗口中打开。"
+            return
+        }
+        let current = start(desktop: nil, route: .mesh(address))
+        if let pinned { current.pinViewer(to: pinned, requesting: mode) }
+        current.begin {
+            try await Mesh.joinByID(identity: identity, server: address, deviceID: id, mode: mode, pinned: pinned)
         }
     }
 
@@ -153,6 +189,7 @@ final class DeskModel {
         self.route = route
         session = current
         invite = nil
+        allowsDeviceID = false
         notice = nil
         current.connected = { [weak self] active in
             await self?.remember(active, route: route, token: token)
@@ -199,6 +236,7 @@ final class DeskModel {
     private func finished(_ ended: Session) {
         guard ended === session else { return }
         invite = nil
+        allowsDeviceID = false
         if ended.canRecover, let identity, let route, !suspended, !locked, !changing,
            let peer = peers.first(where: { $0.key == ended.remoteKey && $0.route == route }) {
             startViewer(identity, peer: peer, route: route, secret: nil, mode: ended.access, recovering: true)
@@ -352,6 +390,7 @@ final class DeskModel {
         let old = session
         session = nil
         invite = nil
+        allowsDeviceID = false
         route = nil
         old?.stop()
         refreshHosting()
@@ -515,11 +554,11 @@ final class DeskModel {
 extension ReachError {
     var message: String {
         switch self {
-        case .invalid: "配对信息无效，请检查配对码和应用版本。"
+        case .invalid: "连接信息无效，请检查设备 ID、配对码和应用版本。"
         case .expired: "配对码已过期，请在 Mac 上重新生成。"
         case .unauthorized: "设备未获授权，请使用新的配对码。"
         case .declined: "对方拒绝了本次连接。"
-        case .unavailable: "无法建立连接，请检查网络、接入设置和配对码。"
+        case .unavailable: "请确认共享端已开启邀请或授权，并检查网络和接入地址。"
         case .closed: "连接已中断，请重新连接。"
         case .timeout: "等待超时，请检查另一台设备后重新连接。"
         case .media: "桌面传输已停止，请检查显示器、录屏权限和网络。"

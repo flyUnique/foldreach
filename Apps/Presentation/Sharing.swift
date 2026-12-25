@@ -5,9 +5,11 @@ import ReachCore
 struct SharePanel: View {
     let model: DeskModel
     let token: String
-    @AppStorage("coordinator") private var server = ""
+    @AppStorage("coordinator") private var server = defaultCoordinator
     @State private var remote = false
     @State private var knownOnly = false
+    @State private var byID = false
+    private var allowsDeviceID: Bool { remote && !knownOnly && byID }
     @State private var addresses: [String] = []
     @State private var address = ""
 
@@ -25,10 +27,18 @@ struct SharePanel: View {
                 }
                 .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 220, alignment: .leading)
                 Spacer()
-                Button(knownOnly ? "开启接入" : "生成配对码") {
-                    model.host(desktop: MacDesktop(), route: route, token: remote ? token : "", knownOnly: knownOnly)
+                Button(knownOnly ? "开启接入" : allowsDeviceID ? "开启邀请" : "生成配对码") {
+                    model.host(desktop: MacDesktop(), route: route, token: remote ? token : "",
+                               knownOnly: knownOnly, allowsDeviceID: allowsDeviceID)
                 }
                 .buttonStyle(PrimaryStyle()).disabled(!configured || model.identity == nil || !model.viewers.isEmpty)
+            }
+            if remote && !knownOnly {
+                Toggle("允许通过设备 ID 连接", isOn: $byID)
+                if byID {
+                    Text("5 分钟内，知道本机 ID 的人可发起请求。请与对方核对校验码后再批准。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             if !model.viewers.isEmpty {
                 Button("关闭全部仅查看窗口以恢复共享") { model.closeViewers() }
@@ -65,7 +75,7 @@ struct SharePanel: View {
 struct ConnectionSettings: View {
     let model: DeskModel
     @Binding var token: String
-    @AppStorage("coordinator") private var server = ""
+    @AppStorage("coordinator") private var server = defaultCoordinator
     @State private var address = ""
     @AppStorage(MacRuntime.keepAwakeKey) private var keepAwake = false
     @State private var secret = ""

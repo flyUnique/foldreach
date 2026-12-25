@@ -22,7 +22,8 @@ public enum Mesh {
             ice = nil
         case .mesh(let server):
             (wire, ice) = try await register(Wire(server, port: relayPort, tls: true),
-                                             host: identity.publicKey, token: token, ready: ready)
+                                             host: identity.publicKey, token: token,
+                                             allowsDeviceID: ticket.allowsDeviceID, ready: ready)
         }
         return try await accept(wire, identity: identity, ticket: ticket, ice: ice)
     }
@@ -143,27 +144,28 @@ public enum Mesh {
     }
 
     static func request(_ wire: Wire, identity: Identity, host: Data, secret: Data?,
-                        mode: Access, mesh: Bool = false, resumeOnly: Bool = false,
+                        mode: Access, mesh: Bool = false, resumeOnly: Bool = false, interactiveOnly: Bool = false,
                         extras: [String] = DesktopFeature.advertised, timeout: Duration = .seconds(8)) async throws -> Channel {
         // A connected endpoint may never send its proof. Bound this phase
         // independently of the UI and never replay a partially sent request.
         do {
             return try await within(timeout) {
-                guard !resumeOnly || secret == nil else { throw ReachError.invalid }
+                guard !resumeOnly || (secret == nil && !interactiveOnly) else { throw ReachError.invalid }
                 let advertised = try DesktopFeature.decode(extras)
                 let ephemeral = Identity()
                 try await wire.write(identity.publicKey + ephemeral.publicKey)
                 let cipher = try Cipher(local: identity, remote: host, ephemeral: ephemeral,
                                         other: await wire.read(), host: false)
-                let login = !resumeOnly && secret == nil && mode == .control
-                let request = Signal.request(secret, mode, supportsResume: secret == nil, supportsLogin: login ? true : nil,
+                let canResume = secret == nil && !interactiveOnly
+                let login = !resumeOnly && canResume && mode == .control
+                let request = Signal.request(secret, mode, supportsResume: canResume, supportsLogin: login ? true : nil,
                                              extras: extras.isEmpty ? nil : extras, resumeOnly: resumeOnly ? true : nil)
                 try await wire.write(cipher.seal(request, index: 0))
                 let automatic: Access?
                 switch try cipher.open(await wire.read(), index: 0) {
                 case .verify where !resumeOnly:
                     automatic = nil
-                case .resume(let access) where secret == nil && (access == .view || mode == .control):
+                case .resume(let access) where canResume && (access == .view || mode == .control):
                     automatic = access
                 default:
                     throw ReachError.invalid

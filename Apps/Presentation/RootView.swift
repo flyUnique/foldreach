@@ -110,17 +110,35 @@ struct RootView: View {
     }
 }
 
+let defaultCoordinator: String = {
+    let server = Bundle.main.object(forInfoDictionaryKey: "FoldreachCoordinator") as? String ?? ""
+    return Route.mesh(server).valid ? server.lowercased() : ""
+}()
+
 struct JoinPanel: View {
     let model: DeskModel
     @Binding var mode: Access
     @State private var code = ""
     @State private var scanning = false
+    @AppStorage("viewerCoordinator") private var viewerServer = ""
+    @AppStorage("coordinator") private var hostServer = defaultCoordinator
+    @State private var overrideServer: String?
+
+    private var deviceID: String? { Peer.normalizedID(code) }
+
+    private var coordinator: String {
+        if let overrideServer { return overrideServer }
+        if let deviceID, case .mesh(let saved) = model.peers.first(where: { $0.id == deviceID })?.route {
+            return saved
+        }
+        return viewerServer.isEmpty ? hostServer : viewerServer
+    }
 
     private var candidate: Invite? { try? Invite.parse(code) }
 
     var body: some View {
         Panel {
-            Heading(symbol: "arrow.up.right.square", title: "连接远程桌面", detail: "使用 Mac、Windows 或 Linux 电脑生成的配对码。")
+            Heading(symbol: "arrow.up.right.square", title: "连接远程桌面", detail: "输入 10 位设备 ID 或粘贴配对码。首次跨网连接前，请让共享端开启 ID 邀请。")
             #if os(iOS)
             if PairingScanner.available {
                 Button { scanning = true } label: {
@@ -141,9 +159,10 @@ struct JoinPanel: View {
             }
             #endif
             HStack {
-                SecureField("粘贴配对码", text: $code).textFieldStyle(.plain).privacySensitive()
+                SecureField("设备 ID 或配对码", text: $code).textFieldStyle(.plain).privacySensitive()
                     .onSubmit(connect)
                     .onChange(of: code) { _, value in
+                        overrideServer = nil
                         if value.utf8.count > 2048 {
                             code = ""
                             model.notice = ReachError.invalid.message
@@ -151,7 +170,7 @@ struct JoinPanel: View {
                     }
                 if !code.isEmpty {
                     Button { code = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("清除配对码")
+                        .buttonStyle(.plain).accessibilityLabel("清除设备 ID 或配对码")
                 }
                 #if os(macOS)
                 Button("粘贴") { code = NSPasteboard.general.string(forType: .string) ?? "" }
@@ -161,7 +180,16 @@ struct JoinPanel: View {
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
             .background(Color.canvas, in: RoundedRectangle(cornerRadius: 10))
-            if let candidate {
+            if let deviceID {
+                Text("设备 ID · \(deviceID)").font(.system(.body, design: .monospaced))
+                TextField("协调服务域名", text: Binding(get: { coordinator }, set: { overrideServer = $0 }))
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.URL)
+                    #endif
+                    .onSubmit(connect)
+                Text("请与共享端使用相同的协调服务。").font(.callout).foregroundStyle(.secondary)
+            } else if let candidate {
                 Text("\(candidate.route.label) · \(candidate.route.address)").font(.callout).foregroundStyle(.secondary)
             }
             HStack {
@@ -175,6 +203,15 @@ struct JoinPanel: View {
 
     private func connect() {
         guard !code.isEmpty else { return }
+        if let deviceID {
+            let address = coordinator.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            model.joinByID(deviceID, server: address, mode: mode)
+            if model.session != nil {
+                if overrideServer != nil && Route.mesh(address).valid { viewerServer = address }
+                code = ""
+            }
+            return
+        }
         do {
             let invitation = try Invite.parse(code)
             code = ""
@@ -197,11 +234,11 @@ struct AccessPicker: View {
 struct Guide: View {
     var body: some View {
         Panel {
-            Heading(symbol: "display", title: "在共享端生成配对码",
-                    detail: "在 Mac 上点击「生成配对码」，Windows 或 Linux 上点击「开启邀请」。局域网使用私有 IPv4 地址。跨网需要配置协调服务。")
+            Heading(symbol: "display", title: "在共享端开启邀请",
+                    detail: "局域网可生成配对码。跨网请配置协调服务，勾选「允许通过设备 ID 连接」并开启邀请。")
             Divider()
             Heading(symbol: "qrcode", title: "在另一台设备上连接",
-                    detail: "请通过可信途径传递配对码。用手机扫码或粘贴，选择「仅查看」或「请求控制」。不要向不认识的人提供配对码。")
+                    detail: "输入共享端设备 ID 和相同的协调服务域名，也可扫码或粘贴配对码。选择「仅查看」或「请求控制」。")
             Divider()
             Heading(symbol: "checkmark.shield", title: "核对校验码",
                     detail: "首次配对时，双方当面或通过电话核对 8 位校验码。共享端确认后会共享整个主显示器，包括通知。")

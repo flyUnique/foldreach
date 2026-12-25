@@ -158,7 +158,7 @@ struct Banner: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 9) {
-                Label("本机设备", systemImage: "circle.fill")
+                Label("本机设备 ID", systemImage: "circle.fill")
                     .font(.callout.weight(.medium)).foregroundStyle(Color(red: 0.55, green: 0.98, blue: 0.90))
                 Text(deviceID).font(.system(.title, design: .monospaced, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.6)

@@ -35,6 +35,54 @@ private func loopback() async throws -> (Wire, Wire) {
 }
 
 @Test(arguments: [true, false])
+func idResolutionRejectsSubstitutionBeforePeerHello(matchingID: Bool) async throws {
+    let expected = Identity().publicKey
+    let substitute = Identity().publicKey
+    let id = Peer(key: matchingID ? substitute : expected, route: nil).id
+    let (client, server) = try await loopback()
+    defer { client.close(); server.close() }
+    let job = Task {
+        try await Mesh.joinByID(client, identity: Identity(), deviceID: id, mode: .control,
+                                pinned: matchingID ? expected : nil)
+    }
+    defer { job.cancel() }
+    let request = try JSONDecoder().decode([String: String].self, from: await server.read())
+    #expect(request == ["role": "joinID", "protocol": "foldreach/1", "room": id])
+    try await server.write(JSONEncoder().encode([
+        "status": "paired", "protocol": "foldreach/1", "publicKey": substitute.base64EncodedString()
+    ]))
+    await #expect(throws: ReachError.unauthorized) { try await job.value }
+    await #expect(throws: (any Error).self) { try await server.read() }
+}
+
+@MainActor
+@Test func savedDeviceIDUsesExistingPinnedRoute() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = DeviceStore(folder: folder)
+    let peer = Peer(key: Identity().publicKey, route: .mesh("desk.example.org"))
+    _ = try await store.load()
+    try await store.remember(peer)
+    let model = DeskModel(store: store)
+    await model.load()
+    model.joinByID(model.deviceID, server: "desk.example.org", mode: .control)
+    #expect(model.session == nil)
+    model.joinByID(peer.id, server: "bad:46173", mode: .view)
+    #expect(model.session == nil)
+    model.connect = { _, target, secret, mode, recovering, _ in
+        #expect(target == peer)
+        #expect(secret == nil && mode == .view && !recovering)
+        throw ReachError.declined
+    }
+    model.joinByID(peer.id.lowercased(), server: "", mode: .view)
+    let session = try #require(model.session)
+    #expect(session.remoteKey == peer.key)
+    try await waitFor(.ended, on: session)
+    #expect(session.failure == .declined)
+    #expect(model.history.isEmpty && model.grants.isEmpty)
+}
+
+@Test(arguments: [true, false])
 func managedRegistrationRequiresAnExplicitServerResponse(supported: Bool) async throws {
     let host = Identity(), viewer = Identity()
     let registration = try Registration(host: host, viewer: viewer.publicKey, token: UUID().uuidString)

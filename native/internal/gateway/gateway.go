@@ -27,6 +27,7 @@ const frameLimit = 256 * 1024
 var (
 	invalid  = errors.New("invalid route or frame")
 	dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	deviceID = regexp.MustCompile(`^[A-F0-9]{10}$`)
 	roomID   = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
@@ -133,6 +134,7 @@ func dial(ctx context.Context, dest target) (net.Conn, error) {
 var content = map[string]string{
 	"index.html": "text/html; charset=utf-8", "app.css": "text/css; charset=utf-8",
 	"app.js": "text/javascript; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8", "icon.png": "image/png",
+	"LICENSE": "text/plain; charset=utf-8", "NOTICE": "text/plain; charset=utf-8",
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -224,6 +226,12 @@ func firstFrame(mesh bool, data []byte) ([]byte, error) {
 		return nil, invalid
 	}
 	role := fields["role"]
+	if role == "joinID" {
+		if len(fields) != 3 || fields["protocol"] != "foldreach/1" || !deviceID.MatchString(fields["room"]) {
+			return nil, invalid
+		}
+		return json.Marshal(fields)
+	}
 	if role != "join" && role != "presence" || !roomID.MatchString(fields["room"]) {
 		return nil, invalid
 	}

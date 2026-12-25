@@ -40,6 +40,25 @@ func TestRouteRestrictions(t *testing.T) {
 	}
 }
 
+func TestDeviceIDRegistration(t *testing.T) {
+	const valid = `{"protocol":"foldreach/1","role":"joinID","room":"12345ABCDE"}`
+	if _, err := firstFrame(true, []byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		`{"role":"joinID","room":"12345ABCDE"}`,
+		`{"protocol":"foldreach/1","role":"hostID","room":"12345ABCDE"}`,
+		`{"protocol":"foldreach/1","role":"joinID","room":"12345ABCDE","pair":"extra"}`,
+		`{"protocol":"foldreach/1","role":"joinID","room":"12345abcde"}`,
+		`{"protocol":"foldreach/1","role":"joinID","room":"12345ABCDE0"}`,
+		`{"protocol":"foldreach/1","role":"joinID","room":"1234"}`,
+	} {
+		if _, err := firstFrame(true, []byte(invalid)); err == nil {
+			t.Fatal("invalid device ID registration forwarded")
+		}
+	}
+}
+
 func TestCoordinatorRegistration(t *testing.T) {
 	room := strings.Repeat("b", 64)
 	for _, input := range []string{

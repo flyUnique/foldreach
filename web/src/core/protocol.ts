@@ -21,6 +21,7 @@ export type Input =
 export const errors = {
     backup: '无法读取恢复文件，请检查文件和备份口令。只可恢复到未使用过的新设备簿。',
     profile: '请检查设备名称、分组和可选的网卡地址。',
+    deviceID: '请确认设备 ID 和协调服务域名。若有多个匹配，请使用完整配对码。',
     invalid: '配对码无效，请粘贴共享端生成的完整配对码，并确认两端版本一致。',
     expired: '配对码已过期，请在共享端重新生成。',
     unauthorized: '设备未获授权。请检查共享端的设备授权或重新配对。',
@@ -39,7 +40,7 @@ export const errors = {
     permission: '当前桌面无法共享或控制，请检查已登录用户、系统权限和显示器。',
     scan: '无法读取二维码。请检查相机权限、从图片识别，或粘贴配对码。',
     busy: '当前设备正在使用中，请结束现有连接后再试。',
-    self: '这是本机的配对码，请在另一台设备上连接。'
+    self: '请使用另一台设备的 ID 或配对码。'
 };
 export type Reason = keyof typeof errors;
 export class Fault extends Error {
@@ -101,6 +102,15 @@ export const random = (size = 32) => crypto.getRandomValues(new Uint8Array(size)
 export const hex = (data: Uint8Array) => Array.from(data, c => c.toString(16).padStart(2, '0')).join('');
 export function fingerprint(key: string): string { return hex(sha256(from64(key, 32))); }
 export const shortID = (key: string) => fingerprint(key).slice(0,10).toUpperCase();
+/** A display ID selects a temporary invitation. Only the full key authenticates a peer. */
+export function normalizeDeviceID(value: string): string|undefined {
+    if (value.length > 64 || /[^0-9a-fA-F \t\r\n-]/.test(value)) return;
+    const id = value.replace(/[ \t\r\n-]/g,'').toUpperCase();
+    return id.length === 10 ? id : undefined;
+}
+
+declare const __FOLDREACH_COORDINATOR__: string;
+export const defaultCoordinator = typeof __FOLDREACH_COORDINATOR__ === 'string' ? __FOLDREACH_COORDINATOR__ : '';
 export const now = () => Math.floor(Date.now() / 1000);
 
 /** Remove whitespace added while copying a QR payload between apps. */

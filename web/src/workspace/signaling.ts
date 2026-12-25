@@ -1,6 +1,6 @@
 import {
     Access, AccountPair, Cipher, Fault, Fields, Identity, Invite, Packet, Route, Turn, access,
-    b64, concat, ensure, fields, fingerprint, json, limit, message, now, one, turn, utf8
+    b64, concat, ensure, fields, fingerprint, json, limit, message, normalizeDeviceID, now, one, shortID, turn, utf8, validateRoute
 } from '../core/protocol';
 import { Grant, Peer, sameRoute } from '../core/book';
 import { Feature, features, selectFeatures } from '../core/features';
@@ -18,6 +18,7 @@ async function receiveJSON(wire: Wire): Promise<Fields> {
 export interface OfferPolicy {
     invite?: Invite;
     knownOnly?: boolean;
+    allowDeviceID?: boolean;
     cap?: Access;
     grants?: Map<string,Grant>;
     known: Set<string>;
@@ -60,7 +61,10 @@ export async function authenticate(wire: Wire, identity: Identity, policy: Offer
         let automatic: Access | undefined;
         if (policy.invite) {
             ensure(now() < policy.invite.expires,'expired');
-            if (request._0 == null) ensure(policy.known.has(key),'unauthorized');
+            if (request._0 == null) {
+                const byID = policy.allowDeviceID && !policy.knownOnly && policy.invite.route.kind === 'mesh';
+                ensure(policy.known.has(key) || byID,'unauthorized');
+            }
             else ensure(!policy.knownOnly && request._0 === policy.invite.secret, 'unauthorized');
         } else {
             ensure(grant && request._0 == null && request.supportsResume === true,'unauthorized');
@@ -74,7 +78,7 @@ export async function authenticate(wire: Wire, identity: Identity, policy: Offer
 }
 
 export async function request(wire: Wire, identity: Identity, peer: Peer, mode: Access,
-                              secret?: string, resumeOnly=false): Promise<Channel> {
+                              secret?: string, resumeOnly=false, interactiveOnly=false): Promise<Channel> {
     wire.expire(10000);
     try {
         ensure(identity.key !== peer.key,'self');
@@ -82,17 +86,17 @@ export async function request(wire: Wire, identity: Identity, peer: Peer, mode: 
         await wire.send(concat(identity.publicKey,ephemeral.publicKey));
         const cipher = new Cipher(identity,peer.key,ephemeral,await wire.receive(),false);
         const packet = message('request',secret,mode);
-        ensure(!resumeOnly || secret===undefined,'unauthorized');
-        packet.request.supportsResume = secret === undefined;
+        ensure(!resumeOnly || (secret===undefined && !interactiveOnly),'unauthorized');
+        packet.request.supportsResume = secret === undefined && !interactiveOnly;
         packet.request.extras=features;
         if (resumeOnly) packet.request.resumeOnly=true;
-        else if (!secret && mode === 'control') packet.request.supportsLogin = true;
+        else if (!interactiveOnly && !secret && mode === 'control') packet.request.supportsLogin = true;
         await wire.send(cipher.seal(packet));
         const [kind,response] = one(cipher.open(await wire.receive()));
         let automatic: Access | undefined;
         if (kind === 'resume') {
             automatic = access(response._0);
-            ensure(!secret && limit(mode,automatic) === automatic,'unauthorized');
+            ensure(!interactiveOnly && !secret && limit(mode,automatic) === automatic,'unauthorized');
         } else ensure(!resumeOnly && kind === 'verify','unauthorized');
         wire.expire(0);
         return new Channel(wire,cipher,peer.key,mode,automatic,undefined,features,resumeOnly);
@@ -137,6 +141,27 @@ export async function join(identity: Identity, peer: Peer, mode: Access, signal:
     }
 }
 
+/** Resolve and claim the same single-use slot. A new ID lookup can only enter verification. */
+export async function joinByID(identity: Identity, route: Route, deviceID: string, mode: Access,
+                               signal: AbortSignal, pinned?: string, open = dial): Promise<Channel> {
+    const id = normalizeDeviceID(deviceID);
+    ensure(id && validateRoute(route).kind === 'mesh');
+    ensure(id !== shortID(identity.key),'self');
+    ensure(!signal.aborted,'closed');
+    const wire = await open(route,signal);
+    try {
+        wire.expire(12000);
+        await sendJSON(wire,{role:'joinID',room:id});
+        const reply = await receiveJSON(wire);
+        ensure(reply.status === 'paired','unavailable');
+        const key = reply.publicKey;
+        ensure(reply.protocol === 'foldreach/1' && typeof key === 'string' && key.length === 44 &&
+            shortID(key) === id && (!pinned || key === pinned),'unauthorized');
+        ensure(!signal.aborted,'closed');
+        return await request(wire,identity,{key,route},mode,undefined,false,true);
+    } catch (error) { wire.close(); throw error; }
+}
+
 export async function presence(identity: Identity, peer: Peer, signal: AbortSignal): Promise<boolean> {
     ensure(peer.route?.kind === 'mesh');
     const wire = await dial(peer.route,signal);
@@ -174,7 +199,7 @@ export async function policyCheck(identity:Identity, peer:string, grant:Grant, m
 
 /** Only opt-in hosts disclose stable, pseudonymous device fingerprints to their coordinator. */
 export async function register(identity: Identity, route: Route, signal: AbortSignal,
-                               ready: () => void, credential: ManagedHost | {token: string}, open = dial
+                               ready: () => void, credential: ManagedHost | {token: string; allowDeviceID?: boolean}, open = dial
                                ): Promise<{wire: Wire; accounts: AccountPair; cap?:Access}> {
     ensure(route.kind === 'mesh');
     const wire = await open(route,signal);
@@ -187,7 +212,10 @@ export async function register(identity: Identity, route: Route, signal: AbortSi
             await sendJSON(wire,registration(identity,credential,'online'));
         } else {
             ensure(/^[\x20-\x7e]{32,128}$/.test(credential.token));
-            await sendJSON(wire,{role:'host',room:fingerprint(identity.key),token:credential.token});
+            const registration = {room:fingerprint(identity.key),token:credential.token};
+            await sendJSON(wire,credential.allowDeviceID
+                ? {...registration,role:'hostID',publicKey:identity.key}
+                : {...registration,role:'host'});
         }
         const reply = await receiveJSON(wire);
         ensure(reply.status === 'waiting' && (!managed || reply.managed === true),'unavailable');

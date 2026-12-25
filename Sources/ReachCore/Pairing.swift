@@ -54,6 +54,14 @@ public struct Peer: Codable, Equatable, Sendable, Identifiable {
     public let route: Route?
     public var id: String { String(Identity.fingerprint(key).prefix(10)).uppercased() }
 
+    /// Accept a display ID with optional ASCII spacing or hyphens. This is a lookup hint only.
+    public static func normalizedID(_ value: String) -> String? {
+        guard value.utf8.count <= 64, value.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+        let bytes = value.utf8.filter { !" \t\r\n-".utf8.contains($0) }
+        let id = String(decoding: bytes, as: UTF8.self).uppercased()
+        return id.count == 10 && id.allSatisfy(\.isHexDigit) ? id : nil
+    }
+
     public init(key: Data, route: Route?) {
         self.key = key
         self.route = route
@@ -100,7 +108,15 @@ public struct Ticket: Sendable {
     private var consumed = false
     private let knownOnly: Bool
 
-    public init(invite: Invite, known: Set<Data>, knownOnly: Bool = false) {
+    /// Only an explicit temporary mesh invitation may admit an unknown ID caller for verification.
+    public let allowsDeviceID: Bool
+
+    public init(invite: Invite, known: Set<Data>, knownOnly: Bool = false, allowsDeviceID: Bool = false) {
+        if case .mesh = invite.route {
+            self.allowsDeviceID = allowsDeviceID && !knownOnly
+        } else {
+            self.allowsDeviceID = false
+        }
         self.invite = invite
         self.known = known
         self.knownOnly = knownOnly
@@ -108,7 +124,7 @@ public struct Ticket: Sendable {
 
     public mutating func admit(key: Data, secret: Data?, now: Date = Date()) -> Bool {
         guard !consumed, key.count == 32, key != invite.host, Int64(now.timeIntervalSince1970) < invite.expires,
-              secret.map({ !knownOnly && $0 == invite.secret }) ?? known.contains(key) else { return false }
+              secret.map({ !knownOnly && $0 == invite.secret }) ?? (known.contains(key) || allowsDeviceID) else { return false }
         consumed = true
         return true
     }

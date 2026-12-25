@@ -37,13 +37,13 @@ sequenceDiagram
         V->>H: 已存地址或 Bonjour 服务，TCP 46172
     else 跨网
         H->>C: TLS 登记临时邀请或按设备对长期登记
-        V->>C: TLS 请求连接保存的主机
+        V->>C: TLS 请求连接已保存的主机、配对码目标或已开放邀请的设备 ID
         C->>H: 两份临时 TURN 账号
-        C->>V: 信令通道就绪
+        C->>V: 信令通道就绪，按 ID 首次连接时附共享端公钥
     end
     V->>H: 设备公钥和本次临时公钥
     H->>V: 本次临时公钥
-    V->>H: 加密提交配对凭证或恢复请求及所需权限
+    V->>H: 加密提交临时配对、ID 核验或恢复请求及所需权限
     alt 手动确认
         H->>V: verify，双方核对校验码
         V->>H: confirm，用户已确认
@@ -80,6 +80,9 @@ sequenceDiagram
 - 局域网无人值守通过 [NWListener.Service](https://developer.apple.com/documentation/network/nwlistener/service-swift.struct) 广播 `_foldreach._tcp`，名称为 `FR-` 加主机公钥 SHA-256 前 24 个十六进制字符。设备页的在线状态仅匹配已保存的设备，广播本身对同网段可见。用户手动执行局域网扫描时，未配对服务会作为「待配对」结果单独显示。重连先试已存地址，失败后用 Bonjour 解析同一服务，始终验证完整主机密钥。状态仅供参考。相关系统权限见 [Apple 本地网络隐私说明](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)。
 - macOS 控制端还可以按用户点击的「扫描局域网」执行多协议发现。页面打开时不启动扫描。它只枚举本机私有 IPv4 子网（最大 /16），并发探测 Foldreach Bonjour `_foldreach._tcp`、TCP 3389 的固定 X.224 请求和 TCP 5900 的 RFB greeting。Foldreach 只显示公开密钥前缀，未配对结果标记为「待配对」，不会建立会话、保存设备或授予权限。RDP 和 VNC 只显示临时服务入口，由系统或内置客户端单独完成账户认证。用户明确打开 RDP、VNC 或 Apple 屏幕共享客户端后，本机只记录私有地址、协议、端口和最近打开时间，方便下次重连，不保存账户、密码、证书或协议内容。该启动记录不改变 Foldreach 配对和授权。对于路由到其他私有网段的主机，用户可以显式输入一个私有 IPv4 地址执行单地址探测。该路径仍只验证 RDP/VNC 首部，不能通过 Bonjour 跨网段发现 Foldreach 广播。网段隔离、防火墙丢弃连接或本地网络权限会使结果不完整。
 - 跨网两端主动通过 TLS 1.3、系统证书链和域名验证连接 TCP 46173。每个登记首帧带有 `protocol: "foldreach/1"`，服务端对未知版本在进入等待队列前拒绝，并在响应中回显当前版本。为兼容已经安装的旧客户端，服务端仍接受缺少该字段的首帧。临时邀请使用 `host` 登记公钥摘要及服务访问密钥。长期授权用 `online` 按设备对登记，每 20 秒响应服务端心跳，必须在 8 秒内回送 `{"role":"pong"}`。主机读超时 55 秒。握手开始前服务端须收完已发出的心跳应答。`presence` 查询不会取走连接。对端使用 `join` 匹配一条登记，优先匹配指定设备对，再尝试手动邀请。每次匹配仅允许一名访问者。
+- 设备 ID 为 32 字节设备公钥的 SHA-256 摘要前 10 个大写十六进制字符。输入时允许小写、空格、制表符、换行与连字符。ID 只有 40 位，可能重复。已存设备先按 ID 查找唯一记录。服务域名相同时使用原有的完整公钥和设备对连接流程，换域名或由局域网改为跨网时仍核对已存完整公钥。多个匹配一律拒绝按 ID 选择。
+- 跨网临时邀请可显式使用 `hostID`。该首帧严格包含当前 `protocol`、`role`、`room`（完整小写摘要）、`token` 和 `publicKey`（标准 Base64）。协调端验证访问密钥、公钥与摘要的对应关系及活动 ID 唯一性，在原有临时等待表中登记。控制端只提交当前 `protocol`、`role=joinID` 与 `room`（设备 ID）。服务只在显式开放的临时邀请中匹配，匹配时取走登记并在控制端的 `paired` 回复附带 `publicKey`。普通配对码和 ID 共享一次机会。取消或过期后删除登记。每个来源的 ID 请求额外限流，每分钟恢复 30 次额度。
+- 新 ID 连接必须核对返回公钥的长度和摘要前缀，然后用完整公钥执行原有双向认证。加密请求没有临时配对码，禁用 `supportsResume` 和 `supportsLogin`，拒绝自动恢复。共享端只在显式 ID 邀请有效时允许未知设备以此方式进入手动核验，默认仅查看。双方仍需核对会话校验码与确认权限。成功建立桌面后才写入设备簿，存储格式不变。普通邀请、仅限已配对设备、长期登记和锁屏连接均不开放 ID 查找。
 - 设备对名称为长期 X25519 共享值通过 HKDF-SHA256 派生的 32 字节十六进制编码，盐为 `foldreach/online/v2`，上下文依次拼接主机、访问者公钥。登记凭据以服务访问密钥对 `foldreach/online/v2/<设备对名称>` 做 HMAC-SHA256。每台主机本地只需长期保存每对设备的登记凭据。它只允许登记该方向的房间，不能代替任何设备私钥证明。服务能观察连接元数据、稳定的会合名称、公钥摘要与握手公开字段。跨网凭据更新方法见[部署说明](../Relay/README.md)。
 - 普通接入有效期 5 分钟。无人值守不设置邀请期限，空闲时不采集屏幕。服务任务按 1、2、4、8、16、30 秒退避，登记成功后重置。接入、暂停、修改授权、锁屏和退出时取消旧监听。锁屏时按锁屏授权子集重新登记。每轮监听有独立标识，过期回调关闭通道。切换模式时等待上一轮监听任务结束和系统确认释放端口。一台共享端只允许一个活动入站会话，断开后重新登记。
 - macOS 由应用代理管理监听和休眠通知。已授权的共享在关闭工作台后仍由菜单栏管理。只有用户勾选才通过 [SMAppService.mainApp](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp) 修改当前用户登录项。默认等待和共享使用[允许系统空闲睡眠的活动](https://developer.apple.com/documentation/foundation/processinfo/activityoptions/userinitiatedallowingidlesystemsleep)。锁屏终止原桌面，休眠、[用户切换](https://developer.apple.com/documentation/appkit/nsworkspace/sessiondidresignactivenotification)或退出终止接入。恢复同一用户的登录会话后按当前策略重新监听。没有系统守护进程或登录前服务。
@@ -146,7 +149,7 @@ Apple 工程保留原生 SwiftUI 双目标。新增端复用 TypeScript 会话�
 
 - Android 只从应用资产提供 WebView 页面，使用[本地内容的 HTTPS 来源](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content)，拒绝远程导航。相机由系统批准，系统文件选择器只读取用户选择的内容。HarmonyOS 的 [ArkWeb](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-basic-components-web-attributes/) 拦截固定来源的打包资源，扫码调用系统 Scan Kit，信令使用 [Network Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-socket)。HarmonyOS 共享端每秒读取 `screenLock`、`power.isActive` 和屏幕状态，锁屏、熄屏、睡眠、后台或窗口销毁时关闭信令、停止主机会话并串行释放所有按键和鼠标按钮。共享准备阶段枚举 `display.getAllDisplays()`，主屏固定为 ArkWeb `HOME_SCREEN` 的视频源，次屏索引会返回媒体错误而不会复用主屏画面。局域网连接遍历所有 NetHandle，按目标 IPv4 与链路前缀选择并绑定网卡，跨网 TLS 绑定默认网络，在旧系统拒绝 TLS 绑定时回退默认路由。键鼠注入使用 API 26 的 `inputEventClient`，需要系统级 `ohos.permission.CONTROL_DEVICE`。普通应用包的权限清单保持无此系统权限并报告仅查看能力，`module.system.json5` 与 `scripts/build-harmonyos-system-control.sh` 只用于有系统签名身份的控制变体。移动端进入后台会关闭原连接。
 - 桥接只传有编号的 JSON 请求与 Base64 编码的返回数据。原生端只开放所需的设备簿、扫码、固定端口通信和桌面功能。每个连接有独立标识。局域网接受私有 IPv4 或 100.64.0.0/10 的 TCP 46172，跨网使用服务域名和 TLS 1.3 的 TCP 46173。鸿蒙跨网额外核对证书 DNS SAN。
-- 浏览器只能请求同源的 `/signal/lan/<IP>` 或 `/signal/mesh/<域名>`，每个 WebSocket 二进制消息对应一个带长度的信令帧。网关对照 Host、唯一的 Origin、明确配置的目标和固定端口，拒绝查询字符串、任意 TCP 目标、登记和主机身份。跨网首帧只允许 `join` 或 `presence`。最多同时 32 条连接，单帧不超过 256 KiB，每方向最多 8 帧、合计 512 KiB，接入准备 12 秒，随后最长 160 秒。媒体和输入只走 WebRTC。
+- 浏览器只能请求同源的 `/signal/lan/<IP>` 或 `/signal/mesh/<域名>`，每个 WebSocket 二进制消息对应一个带长度的信令帧。网关对照 Host、唯一的 Origin、明确配置的目标和固定端口，拒绝查询字符串、任意 TCP 目标、登记和主机身份。跨网首帧只允许 `join`、`joinID` 或 `presence`。其中 `joinID` 仅接受当前协议版本、角色和 10 位大写十六进制 ID。最多同时 32 条连接，单帧不超过 256 KiB，每方向最多 8 帧、合计 512 KiB，接入准备 12 秒，随后最长 160 秒。媒体和输入只走 WebRTC。
 - 微信小程序只读取 HTTPS 站点地址并要求首次确认，允许构建时固定域名列表。控制台的 URL 仅含 `client=wechat` 标记。隐藏小程序即卸载 web-view。网关既提供客户端代码，又可接触会合元数据，必须自行信任其域名、TLS 终点和部署者。同源脚本有能力调用本站设备身份，禁止混放广告、统计脚本及无关应用。
 
 ### 跨端本地状态

@@ -40,7 +40,7 @@ docker compose up -d
 docker compose ps
 ```
 
-在 Mac 的「设置」填入协调服务域名和访问密钥，保存后回到「工作台」，选择「跨网」。Windows 和 Linux 直接在「开启邀请 → 跨网」填写。控制端从配对码获取服务地址和设备公钥。服务证书更新后重启协调容器。更改环境文件后用 `docker compose up -d --force-recreate` 重建容器。停止服务使用 `docker compose down`，现有中继连接会中断。
+在 Mac 的「设置」填入协调服务域名和访问密钥，保存后回到「工作台」，选择「跨网」。Windows、Linux 和 HarmonyOS 直接在「开启邀请 → 跨网」填写。控制端可使用配对码，或按下方说明通过 ID 接入。服务证书更新后重启协调容器。更改环境文件后用 `docker compose up -d --force-recreate` 重建容器。停止服务使用 `docker compose down`，现有中继连接会中断。
 
 ## 0.2 无人值守与升级
 
@@ -80,6 +80,12 @@ docker compose -f compose.yaml -f compose.gateway.yaml ps gateway
 - 接入密钥是该服务实例的共享密钥。服务未实现多租户或防滥用计费。示例限制部分内部地址和分配数量。正式对公网开放前应根据实际网络限制出站目标、来源及带宽，更新并审核依赖，完成安全评估。当前仅建议受控试用。
 - 协调端能观察会合标识、客户端地址和时序。直连对端可以获得 ICE 候选中的地址。仅与可信设备配对。
 
+## 开启设备 ID 邀请
+
+更新协调服务和两端客户端。网页及微信入口还需更新同源网关，在网关的 `-mesh` 允许列表中配置相同的服务域名。旧服务不识别 `hostID` 和 `joinID`，仍可使用普通配对码。开启 ID 邀请会把共享端的稳定公钥交给协调服务，知道 ID 的人可以占用一次临时邀请。请仅在双方准备好后开启，并通过可信渠道核对校验码。协调服务不提供 ID 搜索列表。
+
+客户端可预填协调服务域名。Apple 端通过 Xcode 构建设置 `FOLDREACH_COORDINATOR` 传入，其他端在构建共享 Web 资源时使用同名环境变量。只填写裸域名，不能包含协议、端口、路径或凭据。未预填时首次连接可手工输入。控制端不需要服务密钥。请勿把共享端密钥放入安装包。
+
 ## 本地验证
 
 在完整源码仓库的根目录运行以下命令。第一条验证等待、取消、冲突、限权和转发。第二条需要 Docker、OpenSSL 3、Xcode 和空闲的本机端口 46173、3478。
@@ -87,8 +93,10 @@ docker compose -f compose.yaml -f compose.gateway.yaml ps gateway
 ```sh
 python3 -B -W error -m unittest discover -s Relay -v
 scripts/test-relay.sh
+FOLDREACH_ID_DIRECT=1 scripts/test-relay.sh
+FOLDREACH_ID_TEST=1 FOLDREACH_WEB_TESTS=1 scripts/test-relay.sh
 ```
 
-脚本生成临时 CA 和服务证书，在两个本地容器运行 Python 3.12 与 coturn。仅在测试连接内信任临时 CA，不修改系统信任配置。测试用回环地址替换服务域名，将 ICE 限定为中继候选。分别运行手动和无人值守用例，后者等待 29 秒覆盖完整心跳期限，再核对在线查询、双方信令、合成视频和控制数据通道。脚本退出时停止本轮容器并删除临时密钥。该验证不覆盖公网域名、真实防火墙或不同运营商网络。
+脚本生成临时 CA 和服务证书，在两个本地容器运行 Python 3.12 与 coturn。仅在测试连接内信任临时 CA，不修改系统信任配置。测试用回环地址替换服务域名，默认将 ICE 限定为中继候选。`FOLDREACH_ID_DIRECT=1` 使用普通 ICE 策略并断言实际选中直连。`FOLDREACH_ID_TEST=1` 让网页互通用例只交换设备 ID，两种模式均覆盖 Swift 和共享 Web 客户端互换主控方向。分别运行手动和无人值守用例，后者等待 29 秒覆盖完整心跳期限，再核对在线查询、双方信令、合成视频和控制数据通道。脚本退出时停止本轮容器并删除临时密钥。该验证不覆盖公网域名、真实防火墙或不同运营商网络。
 
 控制中心另有[离线测试与故障演练](../docs/control-center.md#离线测试与故障演练)，使用独立网络命名空间和临时存储。浏览器控制台和管理页需要不同的来源与凭据。

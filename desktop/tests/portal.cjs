@@ -42,7 +42,7 @@ async function get(port) {
         stage='selecting invitation '+decision;
         await select(button(host.getByRole('dialog'),'开启邀请'));
         stage='code '+decision;
-        await viewer.getByLabel('配对码',{exact:true}).fill(await host.getByLabel('本次配对码').inputValue());
+        await viewer.getByLabel('设备 ID 或配对码',{exact:true}).fill(await host.getByLabel('本次配对码').inputValue());
         await button(viewer,'请求控制').click();
         await button(viewer,'连接').click();
         stage='verification '+decision;

@@ -39,7 +39,13 @@ try {
     const before = await page.locator('.id-number').innerText();
     await page.reload();
     assert.equal(await page.locator('.id-number').innerText(),before);
-    await page.getByLabel('配对码',{exact:true}).fill('bad');
+    const input = page.getByLabel('设备 ID 或配对码',{exact:true});
+    await input.fill(before.slice(0,5)+'-'+before.slice(5).toLowerCase());
+    await page.getByLabel('协调服务域名').fill('desk.example.org');
+    await button(page,'连接').click();
+    await page.getByRole('alert').filter({hasText:'另一台设备'}).waitFor();
+    await input.fill('bad');
+    assert.equal(await page.getByLabel('协调服务域名').count(),0);
     await button(page,'连接').click();
     await page.getByRole('alert').waitFor();
     await button(page,'已配对设备').click();
@@ -145,7 +151,7 @@ try {
     const code = await host.getByLabel('本次配对码').inputValue();
     await page.locator('input[type=file]').setInputFiles({name:'qr.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
     await page.locator('.pair-target').waitFor();
-    assert.ok(await page.getByLabel('配对码',{exact:true}).inputValue() === code);
+    assert.ok(await page.getByLabel('设备 ID 或配对码',{exact:true}).inputValue() === code);
     await button(host,'停止共享').click();
     await host.locator('.id-number').waitFor();
     await page.evaluate(async () => {

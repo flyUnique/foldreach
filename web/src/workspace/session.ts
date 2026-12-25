@@ -9,7 +9,7 @@ import { Desktop, Dimensions, size } from '../platform/desktop';
 import { invoke } from '../platform/bridge';
 import { LoginClient } from '../platform/login';
 import { Media } from '../platform/media';
-import { Channel, join, policyCheck } from './signaling';
+import { Channel, join, joinByID, policyCheck } from './signaling';
 
 type Phase = 'opening'|'verify'|'review'|'pending'|'negotiating'|'login'|'live'|'ended';
 export type Permissions = Pick<Grant,'managed'|'display'|'audio'|'binding'|'advertise'>;
@@ -26,6 +26,7 @@ export class Session {
     phase: Phase = 'opening';
     mode: Access = 'view';
     key = '';
+    deviceID?: string;
     code = '';
     requested: Access = 'view';
     automatic = false;
@@ -70,6 +71,15 @@ export class Session {
         clearTimeout(this.timer);
         this.deadline = ms ? Date.now()+ms : undefined;
         if (ms) this.timer = setTimeout(() => this.stop('timeout'),ms);
+    }
+
+    async connectID(id: string, mode: Access, pinned?: string): Promise<void> {
+        this.deviceID = id;
+        this.requested = mode;
+        try {
+            const link = await joinByID(this.owner.book.identity,this.route,id,mode,this.abort.signal,pinned);
+            await this.run(link);
+        } catch (error) { this.stop(reason(error)); }
     }
 
     async connect(peer: Peer, mode: Access, secret?: string): Promise<void> {

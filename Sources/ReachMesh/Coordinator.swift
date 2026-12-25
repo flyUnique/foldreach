@@ -23,10 +23,11 @@ extension Mesh {
         var hostID: String?
         var viewerID: String?
         var platform: String?
+        var publicKey: Data?
 
         enum CodingKeys: String, CodingKey {
             case protocolVersion = "protocol"
-            case role, room, token, pair, managed, hostID, viewerID, platform
+            case role, room, token, pair, managed, hostID, viewerID, platform, publicKey
         }
 
         static func online(_ role: String, _ registration: Registration, _ pair: ManagedPair?) -> Command {
@@ -45,10 +46,11 @@ extension Mesh {
         let relayOnly: Bool?
         let managed: Bool?
         let access: Access?
+        let publicKey: Data?
 
         enum CodingKeys: String, CodingKey {
             case protocolVersion = "protocol"
-            case status, server, host, viewer, relayOnly, managed, access
+            case status, server, host, viewer, relayOnly, managed, access, publicKey
         }
 
         func requiredPolicy() throws -> Access {
@@ -84,9 +86,10 @@ extension Mesh {
     }
 
     static func register(_ wire: Wire, host: Data, token: String?, pair: String? = nil,
-                         ready: @Sendable () async -> Void) async throws -> (Wire, Accounts?) {
-        let request = Command(role: token == nil ? "join" : "host",
-                              room: Identity.fingerprint(host), token: token, pair: pair)
+                         allowsDeviceID: Bool = false, ready: @Sendable () async -> Void) async throws -> (Wire, Accounts?) {
+        let role = token == nil ? "join" : (allowsDeviceID ? "hostID" : "host")
+        let request = Command(role: role, room: Identity.fingerprint(host), token: token, pair: pair,
+                              publicKey: role == "hostID" ? host : nil)
         let reply = try await exchange(request, over: wire)
         if token != nil {
             guard reply.status == "waiting" else { throw ReachError.unavailable }
@@ -96,6 +99,35 @@ extension Mesh {
         }
         guard reply.status == "paired" else { throw ReachError.unavailable }
         return (wire, nil)
+    }
+
+    /// Claim a temporary ID invitation on this TLS server. The caller owns the returned
+    /// channel and must confirm the verification code. Fail closed on any key mismatch.
+    public static func joinByID(identity: Identity, server: String, deviceID: String, mode: Access,
+                                pinned: Data? = nil) async throws -> Channel {
+        guard Route.mesh(server).valid else { throw ReachError.invalid }
+        return try await joinByID(Wire(server, port: relayPort, tls: true), identity: identity,
+                                  deviceID: deviceID, mode: mode, pinned: pinned)
+    }
+
+    static func joinByID(_ wire: Wire, identity: Identity, deviceID: String, mode: Access,
+                         pinned: Data? = nil) async throws -> Channel {
+        do {
+            guard let id = Peer.normalizedID(deviceID), id != Peer(key: identity.publicKey, route: nil).id
+            else { throw ReachError.invalid }
+            let reply = try await exchange(Command(role: "joinID", room: id), over: wire)
+            guard reply.status == "paired" else { throw ReachError.unavailable }
+            guard reply.protocolVersion == "foldreach/1", let key = reply.publicKey, key.count == 32,
+                  Peer(key: key, route: nil).id == id, pinned == nil || key == pinned else {
+                throw ReachError.unauthorized
+            }
+            try Task.checkCancellation()
+            return try await request(wire, identity: identity, host: key, secret: nil, mode: mode,
+                                     mesh: true, interactiveOnly: true)
+        } catch {
+            wire.close()
+            throw error
+        }
     }
 
     static func registerOnline(_ wire: Wire, registration: Registration, pair: ManagedPair? = nil,

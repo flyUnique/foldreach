@@ -8,7 +8,13 @@ process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const novnc = path.resolve('node_modules/@novnc/novnc');
 await mkdir('build',{recursive:true});
 // Preserve noVNC's async codec check while producing a classic local script for ArkWeb and Android.
+const coordinator = (process.env.FOLDREACH_COORDINATOR || '').trim().toLowerCase();
+if (coordinator && (coordinator.length > 253 || !/\.[a-z][^.]*$/.test(coordinator) ||
+    coordinator.split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))) {
+    throw Error('FOLDREACH_COORDINATOR must be a bare DNS name');
+}
 const result = await build({
+    define: { __FOLDREACH_COORDINATOR__: JSON.stringify(coordinator) },
     entryPoints:['src/main.tsx'], outfile:'build/app.js', bundle:true, metafile:true, minify:true,
     platform:'browser', target:'es2022', format:'esm', legalComments:'inline', charset:'utf8',
     alias:{'novnc-logging':path.join(novnc,'core/util/logging.js')},

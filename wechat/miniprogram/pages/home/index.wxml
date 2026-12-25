@@ -27,7 +27,7 @@
     <view class="panel">
         <view class="title">首次连接</view>
         <view class="step"><text class="number">1</text><text>在电脑上打开 Foldreach，开启邀请。</text></view>
-        <view class="step"><text class="number">2</text><text>进入控制台，粘贴设备配对码或从图片识别。</text></view>
+        <view class="step"><text class="number">2</text><text>进入控制台，输入设备 ID、粘贴配对码或从图片识别。</text></view>
         <view class="step"><text class="number">3</text><text>核对两端校验码。电脑批准无人值守后，下次在已配对设备里直接连接。</text></view>
     </view>
     <view class="caption">切至后台会断开远程桌面。忘记网关不会撤销设备授权，请在共享端管理权限。</view>
